@@ -36,6 +36,7 @@ derive_setters = "0.1.9"
 num-traits = { version = "0.2", default-features = false }
 futures-task = { version = "0.3.34", default-features = false, features = ["alloc"] }
 crossbeam-queue = { version = "0.3.14", default-features = false, features = ["alloc"] }
+static_cell = "2.1.1"
 
 [build-dependencies]
 llvm-tools = "0.1.1"
