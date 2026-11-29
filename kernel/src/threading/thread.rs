@@ -13,6 +13,10 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use derive_setters::Setters;
 use pinned_init::{cast_init, init, InPlaceInit, Init};
+use sync_unsafe_cell::SyncUnsafeCell;
+
+pub static CURRENT_THREAD_SET: SyncUnsafeCell<AtomicBool> =
+    SyncUnsafeCell::new(AtomicBool::new(false));
 
 #[repr(C)]
 #[derive(Debug)]
@@ -258,10 +262,6 @@ pub struct ThreadsIndexes {
     pub user_start: usize,
 }
 
-pub unsafe fn get_current_thread_id() -> usize {
-    unsafe { Platform::get_current_thread_raw().as_ref().id }
-}
-
 pub static THREADS_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /**
@@ -327,10 +327,11 @@ impl ThreadRaw {
     pub unsafe fn from_ptr(ptr: NonNull<Thread>) -> Self {
         Self(ptr)
     }
+}
 
-    #[inline]
-    pub fn as_ref(&self) -> &Thread {
-        unsafe { self.0.as_ptr().as_ref_unchecked() }
+impl AsRef<Thread> for ThreadRaw {
+    fn as_ref(&self) -> &Thread {
+        unsafe { self.0.as_ref() }
     }
 }
 
@@ -437,9 +438,8 @@ impl Drop for RunningThreadRef {
 }
 
 pub fn with_current<R>(f: impl FnOnce(&CurrentThread) -> R) -> R {
-    let raw = unsafe { Platform::get_current_thread_raw() };
-    let thread: &CurrentThread = raw.as_ref();
-    f(thread)
+    assert!(unsafe { &*CURRENT_THREAD_SET.get() }.load(Ordering::Relaxed));
+    f(unsafe { Platform::get_current_thread_ptr().as_ref() })
 }
 
 // !Clone !Copy !Sync !Send
@@ -461,10 +461,11 @@ impl RunningThreadRaw {
     pub unsafe fn from_ptr(ptr: NonNull<CurrentThread>) -> Self {
         Self(ptr)
     }
+}
 
-    #[inline]
-    pub fn as_ref(&self) -> &CurrentThread {
-        unsafe { self.0.as_ptr().as_ref_unchecked() }
+impl AsRef<CurrentThread> for RunningThreadRaw {
+    fn as_ref(&self) -> &CurrentThread {
+        unsafe { self.0.as_ref() }
     }
 }
 

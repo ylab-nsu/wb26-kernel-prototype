@@ -1,6 +1,6 @@
 use crate::drivers::TEST_DRIVER_ANY;
 use crate::threading::switch::switch_to;
-use crate::threading::thread::{get_current_thread_id, with_current, Thread, ThreadRef};
+use crate::threading::thread::{with_current, Thread, ThreadRef};
 use cordyceps::MpscQueue;
 use core::sync::atomic::Ordering;
 

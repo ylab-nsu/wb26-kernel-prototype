@@ -1,10 +1,11 @@
-use crate::threading::thread::RunningThreadRaw;
+use crate::threading::thread::{CurrentThread, RunningThreadRaw};
 use crate::{
     allocator::AllocatorError,
     arch::{Mapping, PhysicalAddress, PhysicalAllocation, VirtualAddress},
     vm::{MappingFlags, MappingPermissions},
 };
 use alloc::sync::Arc;
+use core::ptr::NonNull;
 use pinned_init::Init;
 
 pub trait TargetPlatform {
@@ -29,8 +30,34 @@ pub trait TargetPlatform {
     // todo: remove after switching to a sane memory manager
     fn get_user_va_offset() -> usize;
 
-    unsafe fn get_current_thread_raw() -> RunningThreadRaw;
-    unsafe fn set_current_thread_raw(ptr: &RunningThreadRaw);
+    /// Set current thread in arch-specific storage for this cpu core.
+    ///
+    /// Transfer the Arc ownership stored in RunningThreadRaw to that storage.
+    ///
+    /// # Safety
+    ///
+    /// This function must be called during initialization or thread switching.
+    unsafe fn set_current_thread_raw(raw: RunningThreadRaw);
+
+    /// Get a pointer to the current thread from the arch-specific storage for this cpu core.
+    ///
+    /// Do not take the Arc ownership.
+    ///
+    /// # Safety
+    ///
+    /// The storage must be initialized, which means `set_current_thread_raw` was called before.
+    unsafe fn get_current_thread_ptr() -> NonNull<CurrentThread>;
+
+    /// Replace the previous pointer to the current thread in arch-specific storage
+    /// for this cpu core with a new one. Return the old pointer.
+    ///
+    /// The ownership for corresponding Arc's is transferred in both ways.
+    ///
+    /// # Safety
+    ///
+    /// This function must be called during thread switching.
+    /// The storage must be initialized, which means `set_current_thread_raw` was called before.
+    unsafe fn swap_current_thread_raw(next: RunningThreadRaw) -> RunningThreadRaw;
 }
 
 pub trait TargetAddressSpace {

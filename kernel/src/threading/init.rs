@@ -8,7 +8,7 @@ use crate::drivers::driver_task;
 use crate::executor::executor;
 use crate::threading::scheduler::schedule_thread;
 use crate::threading::thread::{
-    pseudo_allocate_kernel_stack, ThreadBuilder, ThreadRef, THREADS_COUNT,
+    pseudo_allocate_kernel_stack, ThreadBuilder, ThreadRef, CURRENT_THREAD_SET, THREADS_COUNT,
 };
 use crate::vm::{MappingFlags, MappingPermissions};
 use alloc::sync::Arc;
@@ -28,7 +28,10 @@ pub unsafe fn create_initial_invalid_thread() {
         .build();
     let thread = thread.try_claim().unwrap();
     let thread = thread.run();
-    unsafe { Platform::set_current_thread_raw(&thread.into_raw()) }
+    unsafe {
+        Platform::set_current_thread_raw(thread.into_raw());
+        (&*CURRENT_THREAD_SET.get()).store(true, Ordering::Relaxed)
+    }
 }
 
 pub fn spawn_user(
