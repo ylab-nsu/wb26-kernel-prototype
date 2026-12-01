@@ -1,6 +1,7 @@
 use crate::arch::traits::{TargetContext, TargetPlatform, TargetTrapFrame};
 use crate::arch::{AddressSpace, Context, Platform, TrapFrame};
 use crate::sync::current_core_id;
+use crate::threading::scheduler::SchedulerPriority;
 use alloc::sync::{Arc, Weak};
 use cordyceps::mpsc_queue::Links;
 use cordyceps::Linked;
@@ -50,6 +51,8 @@ pub struct ThreadBuilder {
     address_space: Option<Arc<AddressSpace>>,
     not_valid: bool,
     is_user: bool,
+    #[setters(strip_option)]
+    priority: Option<SchedulerPriority>,
 }
 
 pub fn pseudo_allocate_kernel_stack(id: usize) -> NonNull<u8> {
@@ -71,6 +74,7 @@ impl ThreadBuilder {
             address_space,
             not_valid,
             is_user,
+            priority,
         } = self;
 
         let id = id.expect("id must be set for a thread");
@@ -78,6 +82,7 @@ impl ThreadBuilder {
             .expect("kernel_stack must be set for a thread")
             .as_ptr();
         // TODO: make sure stack pointer is aligned by 16 bytes for riscv
+        let priority = priority.expect("priority must be set for a thread");
 
         let trap_alignment: usize = align_of::<TrapFrame>();
         let trap_frame = kernel_stack.wrapping_byte_sub(size_of::<TrapFrame>());
@@ -133,19 +138,15 @@ impl ThreadBuilder {
                 used_lock: AtomicBool::new(false),
                 is_enqueued: AtomicBool::new(false),
                 links: Links::default(),
+                priority,
             }))
             .expect("out of memory while creating a thread"), // Will not work on stable Rust
         )
     }
 }
 
-const _: () = assert!(
-    core::mem::offset_of!(Thread, context) == 0,
-    "If this assert fails, you can just put `#[repr(C)]` on struct Thread. \
-    It isn't there yet because I'm curious to see how it can happen."
-);
-
 #[derive(Debug)]
+#[repr(C)]
 pub struct Thread {
     pub context: UnsafeCell<Context>,
     pub id: usize,
@@ -156,6 +157,7 @@ pub struct Thread {
     used_lock: AtomicBool,
     pub is_enqueued: AtomicBool,
     links: Links<Thread>,
+    pub priority: SchedulerPriority,
 }
 unsafe impl Sync for Thread {}
 unsafe impl Send for Thread {}
@@ -179,6 +181,7 @@ impl Thread {
             used_lock: AtomicBool::new(false),
             is_enqueued: AtomicBool::new(false),
             links: Links::new_stub(),
+            priority: SchedulerPriority::P_LOWEST,
         }
     }
 
@@ -196,6 +199,7 @@ impl Thread {
                 used_lock: AtomicBool::new(false),
                 is_enqueued: AtomicBool::new(false),
                 links: Links::new(),
+                priority: SchedulerPriority::P_LOWEST,
             }))
             .expect("out of memory while creating a stub thread"), // Will not work on stable Rust
         )
