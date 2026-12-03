@@ -7,7 +7,7 @@ use cordyceps::mpsc_queue::Links;
 use cordyceps::Linked;
 use core::cell::{Cell, UnsafeCell};
 use core::marker::PhantomData;
-use core::mem::ManuallyDrop;
+use core::mem::{offset_of, ManuallyDrop};
 use core::num::NonZeroUsize;
 use core::ops::Deref;
 use core::ptr::NonNull;
@@ -159,6 +159,7 @@ pub struct Thread {
     links: Links<Thread>,
     pub priority: SchedulerPriority,
 }
+const _: () = assert!(offset_of!(Thread, context) == 0);
 unsafe impl Sync for Thread {}
 unsafe impl Send for Thread {}
 

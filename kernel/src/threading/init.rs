@@ -174,13 +174,13 @@ pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
             entry: unsafe { og_process1 as usize },
             sp: 0,
             address_space: user_as.clone(),
-            priority: SchedulerPriority::P4,
+            priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process2 as usize },
             sp: 0,
             address_space: user_as.clone(),
-            priority: SchedulerPriority::P3,
+            priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process3 as usize },
@@ -192,7 +192,7 @@ pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
             entry: unsafe { scull_user as usize },
             sp: 0,
             address_space: user_as.clone(),
-            priority: SchedulerPriority::P3,
+            priority: SchedulerPriority::P1,
         },
     ];
 

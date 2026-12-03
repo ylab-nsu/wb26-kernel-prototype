@@ -93,13 +93,10 @@ pub fn schedule_thread(thread: ThreadRef) {
 #[inline]
 fn dequeue_thread(minimum_priority: SchedulerPriority) -> Option<ThreadRef> {
     for p in (SchedulerPriority::P_HIGHEST as usize)..=(minimum_priority as usize) {
-        match SCHEDULER_QUEUES[p].dequeue() {
-            Some(thread) => {
-                debug_assert!(thread.is_enqueued.load(Ordering::Relaxed) == true);
-                thread.is_enqueued.store(false, Ordering::Release);
-                return Some(thread);
-            }
-            None => {}
+        if let Some(thread) = SCHEDULER_QUEUES[p].dequeue() {
+            debug_assert!(thread.is_enqueued.load(Ordering::Relaxed) == true);
+            thread.is_enqueued.store(false, Ordering::Release);
+            return Some(thread);
         }
     }
     None
