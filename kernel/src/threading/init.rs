@@ -6,33 +6,33 @@ use crate::arch::{
 };
 use crate::drivers::driver_task;
 use crate::executor::executor;
+use crate::threading::scheduler::{schedule_thread, SchedulerPriority};
 use crate::threading::thread::{
-    get_thread, get_threads_count, pseudo_allocate_kernel_stack, push_thread, ThreadBuilder,
-    THREADS_INDEXES,
+    pseudo_allocate_kernel_stack, ThreadBuilder, ThreadRef, CURRENT_THREAD_SET, THREADS_COUNT,
 };
 use crate::vm::{MappingFlags, MappingPermissions};
 use alloc::sync::Arc;
 use core::arch::global_asm;
 use core::num::NonZeroUsize;
+use core::sync::atomic::Ordering;
 
-pub unsafe fn create_initial_invalid_thread() -> usize {
-    let id = unsafe { get_threads_count() };
+pub unsafe fn create_initial_invalid_thread() {
+    let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
     let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
-    let pr0 = ThreadBuilder::default()
+    let thread = ThreadBuilder::default()
         .id(id)
         .is_user(false)
         .not_valid(true)
         .initial_pc(1.try_into().unwrap())
         .kernel_stack(kernel_stack_bottom)
+        .priority(SchedulerPriority::P_LOWEST)
         .build();
-    unsafe {
-        push_thread(pr0);
-    }
-    let thread = unsafe { get_thread(id) };
     let thread = thread.try_claim().unwrap();
     let thread = thread.run();
-    unsafe { Platform::set_current_thread_raw(&thread.into_raw()) }
-    id
+    unsafe {
+        Platform::set_current_thread_raw(thread.into_raw());
+        (&*CURRENT_THREAD_SET.get()).store(true, Ordering::Relaxed)
+    }
 }
 
 pub fn spawn_user(
@@ -40,8 +40,9 @@ pub fn spawn_user(
     user_sp: NonZeroUsize,
     address_space: Arc<AddressSpace>,
     user_main: usize,
-) -> usize {
-    let id = unsafe { get_threads_count() };
+    priority: SchedulerPriority,
+) -> ThreadRef {
+    let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
     let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
     let thread = ThreadBuilder::default()
         .id(id)
@@ -51,15 +52,17 @@ pub fn spawn_user(
         .initial_user_sp(user_sp)
         .initial_arg0(user_main)
         .kernel_stack(kernel_stack_bottom)
+        .priority(priority)
         .build();
-    unsafe {
-        push_thread(thread);
-    }
-    id
+    thread
 }
 
-pub fn spawn_kernel(f: extern "C" fn() -> !, address_space: Arc<AddressSpace>) -> usize {
-    let id = unsafe { get_threads_count() };
+pub fn spawn_kernel(
+    f: extern "C" fn() -> !,
+    address_space: Arc<AddressSpace>,
+    priority: SchedulerPriority,
+) -> ThreadRef {
+    let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
     let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
     let thread = ThreadBuilder::default()
         .id(id)
@@ -67,11 +70,9 @@ pub fn spawn_kernel(f: extern "C" fn() -> !, address_space: Arc<AddressSpace>) -
         .address_space(address_space)
         .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
         .kernel_stack(kernel_stack_bottom)
+        .priority(priority)
         .build();
-    unsafe {
-        push_thread(thread);
-    }
-    id
+    thread
 }
 
 pub static mut NEXT_USER_STACK: usize = 0x47000000;
@@ -81,6 +82,7 @@ pub struct UserProgram {
     pub entry: usize,
     pub sp: usize,
     pub address_space: Arc<AddressSpace>,
+    pub priority: SchedulerPriority,
 }
 
 global_asm!(
@@ -104,7 +106,7 @@ extern "C" {
 }
 
 #[inline]
-pub fn spawn_user_program_hardcoded_stack(prog: UserProgram) {
+pub fn spawn_user_program_hardcoded_stack(prog: UserProgram) -> ThreadRef {
     let stack_end;
     unsafe {
         stack_end = NEXT_USER_STACK + 64 * 1024;
@@ -113,12 +115,13 @@ pub fn spawn_user_program_hardcoded_stack(prog: UserProgram) {
         }
         NEXT_USER_STACK = stack_end;
     }
-    let _ = spawn_user(
+    spawn_user(
         unsafe { crt0 },
         stack_end.try_into().unwrap(),
         prog.address_space,
         prog.entry,
-    );
+        prog.priority,
+    )
 }
 
 pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
@@ -129,14 +132,20 @@ pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
 
     unsafe { create_initial_invalid_thread() };
 
-    let driver_task_id = spawn_kernel(driver_task, kernel_address_space.clone());
-    unsafe {
-        THREADS_INDEXES.driver_task = driver_task_id;
-        THREADS_INDEXES.user_start = driver_task_id + 1;
-    }
+    let driver_task = spawn_kernel(
+        driver_task,
+        kernel_address_space.clone(),
+        SchedulerPriority::P1,
+    );
+    schedule_thread(driver_task);
 
-    let executor_id = spawn_kernel(executor, kernel_address_space.clone());
-    info!("Spawned executor thread {executor_id}");
+    let executor = spawn_kernel(
+        executor,
+        kernel_address_space.clone(),
+        SchedulerPriority::P1,
+    );
+    info!("Spawned executor thread {}", executor.id);
+    schedule_thread(executor);
 
     let user_as = Arc::new(AddressSpace::new());
     map_kernel_sections(&user_as);
@@ -159,30 +168,36 @@ pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
             entry: unsafe { user1 as usize },
             sp: 0,
             address_space: user_as.clone(),
+            priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process1 as usize },
             sp: 0,
             address_space: user_as.clone(),
+            priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process2 as usize },
             sp: 0,
             address_space: user_as.clone(),
+            priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process3 as usize },
             sp: 0,
             address_space: user_as.clone(),
+            priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { scull_user as usize },
             sp: 0,
             address_space: user_as.clone(),
+            priority: SchedulerPriority::P1,
         },
     ];
 
     for prog in user_programs {
-        spawn_user_program_hardcoded_stack(prog);
+        let t = spawn_user_program_hardcoded_stack(prog);
+        schedule_thread(t);
     }
 }

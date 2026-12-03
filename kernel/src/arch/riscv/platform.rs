@@ -1,7 +1,8 @@
 use crate::arch::riscv::memory::layout::KERNEL_LAYOUT;
 use crate::arch::traits::TargetPlatform;
-use crate::threading::thread::{CurrentThread, ThreadRawRunning};
+use crate::threading::thread::{CurrentThread, RunningThreadRaw};
 use core::arch::asm;
+use core::ptr::NonNull;
 
 pub struct RiscvPlatform;
 
@@ -61,15 +62,23 @@ impl TargetPlatform for RiscvPlatform {
     }
 
     #[inline]
-    unsafe fn get_current_thread_raw() -> ThreadRawRunning {
-        let ptr: *mut CurrentThread;
-        unsafe { asm!("mv {}, tp", out(reg) ptr, options(pure, nomem, nostack)) };
-        unsafe { ThreadRawRunning::from_ptr(ptr) }
+    unsafe fn set_current_thread_raw(raw: RunningThreadRaw) {
+        let ptr = raw.as_ptr();
+        unsafe { asm!("mv tp, {}", in(reg) ptr.as_ptr(), options(nomem, nostack)) };
     }
 
     #[inline]
-    unsafe fn set_current_thread_raw(raw: &ThreadRawRunning) {
-        let ptr = raw.as_ptr();
-        unsafe { asm!("mv tp, {}", in(reg) ptr, options(nomem, nostack)) };
+    unsafe fn get_current_thread_ptr() -> NonNull<CurrentThread> {
+        let ptr: *mut CurrentThread;
+        unsafe { asm!("mv {}, tp", out(reg) ptr, options(pure, nomem, nostack)) };
+        debug_assert!(!ptr.is_null());
+        unsafe { NonNull::new_unchecked(ptr) }
+    }
+
+    #[inline]
+    unsafe fn swap_current_thread_raw(next: RunningThreadRaw) -> RunningThreadRaw {
+        let prev = unsafe { Self::get_current_thread_ptr() };
+        unsafe { Self::set_current_thread_raw(next) };
+        unsafe { RunningThreadRaw::from_ptr(prev) }
     }
 }

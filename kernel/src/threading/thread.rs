@@ -1,17 +1,23 @@
 use crate::arch::traits::{TargetContext, TargetPlatform, TargetTrapFrame};
 use crate::arch::{AddressSpace, Context, Platform, TrapFrame};
 use crate::sync::current_core_id;
+use crate::threading::scheduler::SchedulerPriority;
 use alloc::sync::{Arc, Weak};
-use alloc::vec::Vec;
+use cordyceps::mpsc_queue::Links;
+use cordyceps::Linked;
 use core::cell::{Cell, UnsafeCell};
 use core::marker::PhantomData;
-use core::mem::ManuallyDrop;
+use core::mem::{offset_of, ManuallyDrop};
 use core::num::NonZeroUsize;
-use core::ops::{Deref, DerefMut};
+use core::ops::Deref;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use derive_setters::Setters;
 use pinned_init::{cast_init, init, InPlaceInit, Init};
+use sync_unsafe_cell::SyncUnsafeCell;
+
+pub static CURRENT_THREAD_SET: SyncUnsafeCell<AtomicBool> =
+    SyncUnsafeCell::new(AtomicBool::new(false));
 
 #[repr(C)]
 #[derive(Debug)]
@@ -45,6 +51,8 @@ pub struct ThreadBuilder {
     address_space: Option<Arc<AddressSpace>>,
     not_valid: bool,
     is_user: bool,
+    #[setters(strip_option)]
+    priority: Option<SchedulerPriority>,
 }
 
 pub fn pseudo_allocate_kernel_stack(id: usize) -> NonNull<u8> {
@@ -66,6 +74,7 @@ impl ThreadBuilder {
             address_space,
             not_valid,
             is_user,
+            priority,
         } = self;
 
         let id = id.expect("id must be set for a thread");
@@ -73,6 +82,7 @@ impl ThreadBuilder {
             .expect("kernel_stack must be set for a thread")
             .as_ptr();
         // TODO: make sure stack pointer is aligned by 16 bytes for riscv
+        let priority = priority.expect("priority must be set for a thread");
 
         let trap_alignment: usize = align_of::<TrapFrame>();
         let trap_frame = kernel_stack.wrapping_byte_sub(size_of::<TrapFrame>());
@@ -126,19 +136,17 @@ impl ThreadBuilder {
                 is_user,
                 claimed_lock: AtomicUsize::new(usize::MAX),
                 used_lock: AtomicBool::new(false),
+                is_enqueued: AtomicBool::new(false),
+                links: Links::default(),
+                priority,
             }))
             .expect("out of memory while creating a thread"), // Will not work on stable Rust
         )
     }
 }
 
-const _: () = assert!(
-    core::mem::offset_of!(Thread, context) == 0,
-    "If this assert fails, you can just put `#[repr(C)]` on struct Thread. \
-    It isn't there yet because I'm curious to see how it can happen."
-);
-
 #[derive(Debug)]
+#[repr(C)]
 pub struct Thread {
     pub context: UnsafeCell<Context>,
     pub id: usize,
@@ -147,12 +155,51 @@ pub struct Thread {
     pub is_user: bool,
     claimed_lock: AtomicUsize,
     used_lock: AtomicBool,
+    pub is_enqueued: AtomicBool,
+    links: Links<Thread>,
+    pub priority: SchedulerPriority,
 }
+const _: () = assert!(offset_of!(Thread, context) == 0);
+unsafe impl Sync for Thread {}
+unsafe impl Send for Thread {}
 
 impl Thread {
     pub fn terminate(&mut self) {
         self.valid = false;
         self.address_space.take();
+    }
+
+    /// Create the stub element for a new intrusive queue.
+    /// Must not use this Thread the same way as a normal thread.
+    pub const unsafe fn new_stub() -> Thread {
+        Thread {
+            id: usize::MAX,
+            context: UnsafeCell::new(Context::NEW_STUB),
+            address_space: None,
+            valid: false,
+            is_user: false,
+            claimed_lock: AtomicUsize::new(usize::MAX),
+            used_lock: AtomicBool::new(false),
+            is_enqueued: AtomicBool::new(false),
+            links: Links::new_stub(),
+            priority: SchedulerPriority::P_LOWEST,
+        }
+    }
+}
+
+unsafe impl Linked<Links<Thread>> for Thread {
+    type Handle = ThreadRef;
+
+    fn into_ptr(handle: ThreadRef) -> NonNull<Self> {
+        handle.into_raw().as_ptr()
+    }
+
+    unsafe fn from_ptr(ptr: NonNull<Self>) -> ThreadRef {
+        unsafe { ThreadRaw::from_ptr(ptr) }.into_ref()
+    }
+
+    unsafe fn links(target: NonNull<Self>) -> NonNull<Links<Thread>> {
+        unsafe { NonNull::new_unchecked(&raw mut (*target.as_ptr()).links) }
     }
 }
 
@@ -200,62 +247,11 @@ pub struct ThreadsIndexes {
     pub user_start: usize,
 }
 
-static mut THREADS: Vec<ThreadRef> = Vec::new();
-
-pub static mut THREADS_INDEXES: ThreadsIndexes = ThreadsIndexes {
-    // These will be initialized later, but before scheduling started
-    driver_task: 1,
-    user_start: 1,
-};
-
-pub unsafe fn get_current_thread_id() -> usize {
-    unsafe { Platform::get_current_thread_raw().as_ref().id }
-}
-
-pub unsafe fn get_threads_count() -> usize {
-    unsafe { THREADS.len() }
-}
-
-pub unsafe fn get_thread(id: usize) -> ThreadRef {
-    unsafe { THREADS.get_mut(id).unwrap().clone() }
-}
-// Don't worry, all this THREADS array thing will be removed soon
-pub unsafe fn push_thread(thread: ThreadRef) {
-    unsafe {
-        THREADS.push(thread);
-    }
-}
+pub static THREADS_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /**
 Thread wrappers
 **/
-
-// !Clone !Sync Send
-#[must_use]
-#[repr(transparent)]
-#[derive(Debug)]
-pub struct ThreadRefSetup(Arc<Thread>, PhantomData<Cell<()>>);
-
-impl ThreadRefSetup {
-    pub fn finish(self) -> ThreadRef {
-        ThreadRef(self.0)
-    }
-}
-
-impl Deref for ThreadRefSetup {
-    type Target = Thread;
-    fn deref(&self) -> &Thread {
-        &self.0
-    }
-}
-
-impl DerefMut for ThreadRefSetup {
-    fn deref_mut(&mut self) -> &mut Thread {
-        debug_assert_eq!(Arc::strong_count(&self.0), 1);
-        debug_assert_eq!(Arc::weak_count(&self.0), 0);
-        unsafe { &mut *(Arc::as_ptr(&self.0) as *mut Thread) }
-    }
-}
 
 // Clone Sync Send
 #[repr(transparent)]
@@ -281,12 +277,46 @@ impl ThreadRef {
     pub fn downgrade(&self) -> ThreadWeak {
         ThreadWeak(Arc::downgrade(&self.0))
     }
+
+    pub fn into_raw(self) -> ThreadRaw {
+        let this = ManuallyDrop::new(self);
+        let arc = unsafe { core::ptr::read(&this.0) };
+        unsafe { ThreadRaw(NonNull::new_unchecked(Arc::into_raw(arc).cast_mut())) }
+    }
 }
 
 impl Deref for ThreadRef {
     type Target = Thread;
     fn deref(&self) -> &Thread {
         &self.0
+    }
+}
+
+// !Clone !Copy !Sync Send
+#[must_use = ""]
+#[repr(transparent)]
+pub struct ThreadRaw(NonNull<Thread>);
+unsafe impl Send for ThreadRaw {}
+
+impl ThreadRaw {
+    pub fn into_ref(self) -> ThreadRef {
+        ThreadRef(unsafe { Arc::from_raw(self.0.as_ptr()) })
+    }
+
+    #[inline]
+    pub fn as_ptr(&self) -> NonNull<Thread> {
+        self.0
+    }
+
+    #[inline]
+    pub unsafe fn from_ptr(ptr: NonNull<Thread>) -> Self {
+        Self(ptr)
+    }
+}
+
+impl AsRef<Thread> for ThreadRaw {
+    fn as_ref(&self) -> &Thread {
+        unsafe { self.0.as_ref() }
     }
 }
 
@@ -348,7 +378,7 @@ impl Drop for ClaimedThreadRef {
     }
 }
 
-// Clone !Sync !Send
+// !Clone !Sync !Send
 #[must_use = ""]
 #[repr(transparent)]
 pub struct RunningThreadRef(Arc<CurrentThread>, PhantomData<Cell<()>>);
@@ -369,10 +399,10 @@ impl RunningThreadRef {
         ThreadWeak(unsafe { convert_weak!(Arc::downgrade(&self.0)) })
     }
 
-    pub fn into_raw(self) -> ThreadRawRunning {
+    pub fn into_raw(self) -> RunningThreadRaw {
         let this = ManuallyDrop::new(self);
         let arc = unsafe { core::ptr::read(&this.0) };
-        unsafe { ThreadRawRunning(NonNull::new_unchecked(Arc::into_raw(arc).cast_mut())) }
+        unsafe { RunningThreadRaw(NonNull::new_unchecked(Arc::into_raw(arc).cast_mut())) }
     }
 }
 
@@ -393,34 +423,34 @@ impl Drop for RunningThreadRef {
 }
 
 pub fn with_current<R>(f: impl FnOnce(&CurrentThread) -> R) -> R {
-    let raw = unsafe { Platform::get_current_thread_raw() };
-    let thread: &CurrentThread = raw.as_ref();
-    f(thread)
+    assert!(unsafe { &*CURRENT_THREAD_SET.get() }.load(Ordering::Relaxed));
+    f(unsafe { Platform::get_current_thread_ptr().as_ref() })
 }
 
 // !Clone !Copy !Sync !Send
 #[must_use = ""]
 #[repr(transparent)]
-pub struct ThreadRawRunning(NonNull<CurrentThread>);
+pub struct RunningThreadRaw(NonNull<CurrentThread>);
 
-impl ThreadRawRunning {
+impl RunningThreadRaw {
     pub fn into_ref(self) -> RunningThreadRef {
         RunningThreadRef(unsafe { Arc::from_raw(self.0.as_ptr()) }, PhantomData)
     }
 
     #[inline]
-    pub fn as_ptr(&self) -> *mut CurrentThread {
-        self.0.as_ptr()
+    pub fn as_ptr(&self) -> NonNull<CurrentThread> {
+        self.0
     }
 
     #[inline]
-    pub unsafe fn from_ptr(ptr: *mut CurrentThread) -> Self {
-        Self(unsafe { NonNull::new_unchecked(ptr) })
+    pub unsafe fn from_ptr(ptr: NonNull<CurrentThread>) -> Self {
+        Self(ptr)
     }
+}
 
-    #[inline]
-    pub fn as_ref(&self) -> &CurrentThread {
-        unsafe { self.0.as_ptr().as_ref_unchecked() }
+impl AsRef<CurrentThread> for RunningThreadRaw {
+    fn as_ref(&self) -> &CurrentThread {
+        unsafe { self.0.as_ref() }
     }
 }
 
