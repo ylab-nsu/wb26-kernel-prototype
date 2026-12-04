@@ -11,6 +11,7 @@ pub mod allocator;
 pub mod arch;
 pub mod boot;
 pub mod drivers;
+pub mod event_flag;
 pub mod executor;
 pub mod sync;
 mod syscall;
