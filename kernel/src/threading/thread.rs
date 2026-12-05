@@ -174,8 +174,8 @@ impl Thread {
         self.state.is_not_dead()
     }
 
-    pub fn is_terminating_user(&self) -> bool {
-        self.state.is_terminating_user()
+    pub fn is_terminating(&self) -> bool {
+        self.state.is_terminating()
     }
 
     /// Create the stub element for a new intrusive queue.
@@ -260,7 +260,7 @@ impl AtomicThreadState {
         self.0.load(Ordering::Relaxed) != ThreadState::Dead.into()
     }
 
-    pub fn is_terminating_user(&self) -> bool {
+    pub fn is_terminating(&self) -> bool {
         self.0.load(Ordering::Relaxed) == ThreadState::Terminating.into()
     }
 

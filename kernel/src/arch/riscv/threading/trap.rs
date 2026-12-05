@@ -174,7 +174,7 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
     }
 
     with_current(|thread| {
-        if frame.is_usermode() && thread.is_terminating_user() {
+        if frame.is_usermode() && thread.is_terminating() {
             println!("terminating thread {}", thread.id);
             thread.exit();
         }
