@@ -1,6 +1,5 @@
 use crate::arch::traits::TargetPlatform;
 use crate::arch::Platform;
-use crate::drivers::driver_task;
 use crate::executor::executor;
 use crate::initramfs::get_file_from_initramfs;
 use crate::threading::exec::ProcessLoader;
@@ -31,9 +30,6 @@ pub fn setup_threads(kernel_process: Arc<Process>) {
     println!();
 
     unsafe { create_initial_invalid_thread() };
-
-    let driver_task = kernel_process.spawn_kernel(driver_task, SchedulerPriority::P1);
-    schedule_thread(driver_task);
 
     let executor = kernel_process.spawn_kernel(executor, SchedulerPriority::P1);
     info!("Spawned executor thread {}", executor.id);
