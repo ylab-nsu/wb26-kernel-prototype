@@ -6,7 +6,7 @@ use crate::{
     sync::Mutex,
     threading::{
         scheduler::reschedule,
-        thread::{with_current, ThreadRef, ThreadWeak},
+        thread::{ThreadRef, ThreadWeak},
     },
 };
 
@@ -128,6 +128,14 @@ impl core::fmt::Debug for Process {
     }
 }
 
+impl Drop for Process {
+    fn drop(&mut self) {
+        if !self.result.is_set() {
+            self.result.set_status(ExitStatus::ExitCode(0));
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ProcessResult {
     status: Mutex<Option<ExitStatus>>,
@@ -148,6 +156,10 @@ impl ProcessResult {
 
     fn set_status(&self, exit_code: ExitStatus) {
         *self.status.lock() = Some(exit_code);
+    }
+
+    pub fn is_set(&self) -> bool {
+        *self.status.lock() != None
     }
 
     pub fn wait(&self) -> ExitStatus {
