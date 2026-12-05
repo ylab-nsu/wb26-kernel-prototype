@@ -1,5 +1,8 @@
+use core::{future::poll_fn, task::{Poll, Waker}};
+
 use crate::arch::traits::{TargetAddressSpace, TargetPlatform};
 use crate::arch::Platform;
+use crate::sync::{Mutex};
 use crate::threading::process::Process;
 use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
@@ -31,9 +34,10 @@ pub enum TestDriverMessage {
 
 #[allow(deprecated)]
 pub static TEST_DRIVER_QUEUE: mpmc::Queue<TestDriverMessage, 32> = mpmc::Queue::new();
-pub static mut TEST_DRIVER_ANY: bool = false;
 
 static mut SCULL_AREA: [u8; 1024] = [0; _];
+
+static DRIVER_WAKER: Mutex<Option<Waker>> = Mutex::new(None);
 
 pub fn put_into_queue(message: TestDriverMessage, queue: &mpmc::QueueView<TestDriverMessage>) {
     let mut message = message;
@@ -53,27 +57,33 @@ pub fn put_into_queue(message: TestDriverMessage, queue: &mpmc::QueueView<TestDr
             }
         }
     }
-    unsafe { TEST_DRIVER_ANY = true };
+    if let Some(waker) = DRIVER_WAKER.lock().take() {
+        waker.wake();
+    }
 }
 
-pub extern "C" fn driver_task() -> ! {
+async fn take_from_queue() -> TestDriverMessage {
+    poll_fn(|cx| {
+        if let Some(message) = Platform::interrupt_free(|| TEST_DRIVER_QUEUE.dequeue()) {
+            return Poll::Ready(message);
+        }
+
+        DRIVER_WAKER.lock().replace(cx.waker().clone());
+        Poll::Pending
+    })
+    .await
+}
+
+pub async fn driver_task() {
     loop {
-        let message = Platform::interrupt_free(|| TEST_DRIVER_QUEUE.dequeue());
+        let message = take_from_queue().await;
         match message {
-            None => {
-                info!("Driver task yields");
-                unsafe {
-                    TEST_DRIVER_ANY = false;
-                }
-                reschedule();
-                info!("Driver back to work");
-            }
-            Some(TestDriverMessage::PrintNumber { number }) => info!("PrintNumber: {}", number),
-            Some(TestDriverMessage::PrintString {
+            TestDriverMessage::PrintNumber { number } => info!("PrintNumber: {}", number),
+            TestDriverMessage::PrintString {
                 user_addr,
                 len,
                 process,
-            }) => unsafe {
+            } => unsafe {
                 process.address_space.switch();
                 let ptr = user_addr/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
                 let s = core::slice::from_raw_parts(ptr, len);
@@ -83,12 +93,12 @@ pub extern "C" fn driver_task() -> ! {
                 println!("`");
                 with_current(|current| current.process.as_ref().unwrap().address_space.switch());
             },
-            Some(TestDriverMessage::WriteScull {
+            TestDriverMessage::WriteScull {
                 user_src,
                 scull_dst,
                 count: len,
                 process,
-            }) => unsafe {
+            } => unsafe {
                 process.address_space.switch();
                 info!("WriteScull something");
                 assert!(scull_dst + len <= SCULL_AREA.len());
@@ -97,12 +107,12 @@ pub extern "C" fn driver_task() -> ! {
                 core::ptr::copy(src, dst, len);
                 with_current(|current| current.process.as_ref().unwrap().address_space.switch());
             },
-            Some(TestDriverMessage::ReadScull {
+            TestDriverMessage::ReadScull {
                 user_dst,
                 scull_src,
                 count: len,
                 process,
-            }) => unsafe {
+            } => unsafe {
                 if let Some(strong) = process.upgrade() {
                     strong.address_space.switch();
                     info!("ReadScull something");
