@@ -2,6 +2,7 @@
 
 use crate::arch::traits::TargetPlatform;
 use crate::Platform;
+use core::mem::ManuallyDrop;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
@@ -56,7 +57,7 @@ pub struct InterruptMutex<T> {
 }
 
 pub struct InterruptMutexGuard<'a, T: 'a + ?Sized> {
-    guard: MutexGuard<'a, T>,
+    guard: ManuallyDrop<MutexGuard<'a, T>>,
     interrupt_state: bool,
 }
 
@@ -71,7 +72,7 @@ impl<T> InterruptMutex<T> {
         let interrupt_state = Platform::interrupts_enabled();
         Platform::disable_interrupts();
         InterruptMutexGuard {
-            guard: self.inner.lock(),
+            guard: ManuallyDrop::new(self.inner.lock()),
             interrupt_state,
         }
     }
@@ -81,7 +82,7 @@ impl<T> InterruptMutex<T> {
         Platform::disable_interrupts();
         if let Some(guard) = self.inner.try_lock() {
             Some(InterruptMutexGuard {
-                guard,
+                guard: ManuallyDrop::new(guard),
                 interrupt_state,
             })
         } else {
@@ -100,6 +101,7 @@ impl<T> InterruptMutex<T> {
 impl<T: ?Sized> Drop for InterruptMutexGuard<'_, T> {
     fn drop(&mut self) {
         unsafe {
+            ManuallyDrop::drop(&mut self.guard);
             Platform::set_interrupts_enabled(self.interrupt_state);
         }
     }
