@@ -4,12 +4,12 @@ use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
 use alloc::sync::{Arc, Weak};
 
-fn get_current_process() -> Arc<Process> {
+fn copy_current_process() -> Arc<Process> {
     with_current(|current| current.process.as_ref().unwrap().clone())
 }
 
-fn get_current_process_weak() -> Weak<Process> {
-    Arc::downgrade(&get_current_process())
+fn copy_current_process_weak() -> Weak<Process> {
+    Arc::downgrade(&copy_current_process())
 }
 
 pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usize, _arg4: usize) {
@@ -22,7 +22,7 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
             TestDriverMessage::PrintString {
                 user_addr: arg1,
                 len: arg2,
-                process: get_current_process(),
+                process: copy_current_process(),
             },
             TEST_DRIVER_QUEUE.as_view(),
         ),
@@ -31,7 +31,7 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
                 user_src: arg1,
                 scull_dst: arg2,
                 count: arg3,
-                process: get_current_process(),
+                process: copy_current_process(),
             },
             TEST_DRIVER_QUEUE.as_view(),
         ),
@@ -40,12 +40,12 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
                 user_dst: arg1,
                 scull_src: arg2,
                 count: arg3,
-                process: get_current_process_weak(),
+                process: copy_current_process_weak(),
             },
             TEST_DRIVER_QUEUE.as_view(),
         ),
         5 => reschedule(),
-        6 => _ = get_current_process().terminate(ExitStatus::ExitCode(arg1 as i32)),
+        6 => _ = copy_current_process().terminate(ExitStatus::ExitCode(arg1 as i32)),
         _ => warn!("Unexpected syscall number: {}", syscall_number),
     }
 }
