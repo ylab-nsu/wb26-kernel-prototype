@@ -162,6 +162,9 @@ const _: () = assert!(offset_of!(Thread, context) == 0);
 unsafe impl Sync for Thread {}
 unsafe impl Send for Thread {}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlreadyDead;
+
 impl Thread {
     pub fn terminate(&self) -> Result<(), AlreadyDead> {
         self.state.set_terminating()
@@ -209,14 +212,14 @@ unsafe impl Linked<Links<Thread>> for Thread {
 }
 
 #[repr(u8)]
-pub enum ThreadState {
+enum ThreadState {
     Alive = 0,
     Terminating = 1,
     Dead = 2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InvalidState;
+struct InvalidState;
 
 impl TryFrom<u8> for ThreadState {
     type Error = InvalidState;
@@ -238,10 +241,7 @@ impl Into<u8> for ThreadState {
 }
 
 #[derive(Debug)]
-pub struct AtomicThreadState(AtomicU8);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AlreadyDead;
+struct AtomicThreadState(AtomicU8);
 
 impl AtomicThreadState {
     pub const fn new(value: ThreadState) -> Self {
