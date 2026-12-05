@@ -19,12 +19,12 @@ pub mod time;
 pub mod timer_queue;
 pub mod vm;
 
-use alloc::sync::Arc;
 use core::panic::PanicInfo;
 
 use crate::arch::{traits::TargetPlatform, Platform};
 use crate::boot::BootContext;
 use crate::threading::init::setup_threads;
+use crate::threading::process::ProcessBuilder;
 use crate::time::Duration;
 use crate::timer_queue::TimerQueue;
 
@@ -38,9 +38,14 @@ pub fn kernel_main(ctx: BootContext) -> ! {
     info!("Starting kernel (kernel_main())");
 
     let BootContext { address_space } = ctx;
-    let kernel_address_space = Arc::new(address_space);
+    let kernel_process = ProcessBuilder::default()
+        .id(0)
+        .address_space(address_space)
+        .is_kernel(true)
+        .build()
+        .unwrap();
 
-    setup_threads(kernel_address_space);
+    setup_threads(kernel_process);
     setup_reschedule_timer();
 
     unsafe {

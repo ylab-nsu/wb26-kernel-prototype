@@ -6,6 +6,8 @@ use crate::arch::{
 };
 use crate::drivers::driver_task;
 use crate::executor::executor;
+use crate::threading::process::Process;
+use crate::threading::process::ProcessBuilder;
 use crate::threading::scheduler::{schedule_thread, SchedulerPriority};
 use crate::threading::thread::{
     pseudo_allocate_kernel_stack, ThreadBuilder, ThreadRef, CURRENT_THREAD_SET, THREADS_COUNT,
@@ -21,7 +23,6 @@ pub unsafe fn create_initial_invalid_thread() {
     let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
     let thread = ThreadBuilder::default()
         .id(id)
-        .is_user(false)
         .not_valid(true)
         .initial_pc(1.try_into().unwrap())
         .kernel_stack(kernel_stack_bottom)
@@ -35,44 +36,54 @@ pub unsafe fn create_initial_invalid_thread() {
     }
 }
 
-pub fn spawn_user(
-    f: extern "C" fn() -> !,
-    user_sp: NonZeroUsize,
-    address_space: Arc<AddressSpace>,
-    user_main: usize,
-    priority: SchedulerPriority,
-) -> ThreadRef {
-    let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
-    let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
-    let thread = ThreadBuilder::default()
-        .id(id)
-        .is_user(true)
-        .address_space(address_space)
-        .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
-        .initial_user_sp(user_sp)
-        .initial_arg0(user_main)
-        .kernel_stack(kernel_stack_bottom)
-        .priority(priority)
-        .build();
-    thread
+pub trait ProcessExt {
+    fn spawn_user(
+        &self,
+        f: extern "C" fn() -> !,
+        user_sp: NonZeroUsize,
+        user_main: usize,
+        priority: SchedulerPriority,
+    ) -> ThreadRef;
+
+    fn spawn_kernel(&self, f: extern "C" fn() -> !, priority: SchedulerPriority) -> ThreadRef;
 }
 
-pub fn spawn_kernel(
-    f: extern "C" fn() -> !,
-    address_space: Arc<AddressSpace>,
-    priority: SchedulerPriority,
-) -> ThreadRef {
-    let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
-    let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
-    let thread = ThreadBuilder::default()
-        .id(id)
-        .is_user(false)
-        .address_space(address_space)
-        .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
-        .kernel_stack(kernel_stack_bottom)
-        .priority(priority)
-        .build();
-    thread
+impl ProcessExt for Arc<Process> {
+    fn spawn_user(
+        &self,
+        f: extern "C" fn() -> !,
+        user_sp: NonZeroUsize,
+        user_main: usize,
+        priority: SchedulerPriority,
+    ) -> ThreadRef {
+        let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
+        let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
+        let thread = ThreadBuilder::default()
+            .id(id)
+            .process(self.clone())
+            .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
+            .initial_user_sp(user_sp)
+            .initial_arg0(user_main)
+            .kernel_stack(kernel_stack_bottom)
+            .priority(priority)
+            .build();
+        self.add_thread(thread.clone()).unwrap();
+        thread
+    }
+
+    fn spawn_kernel(&self, f: extern "C" fn() -> !, priority: SchedulerPriority) -> ThreadRef {
+        let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
+        let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
+        let thread = ThreadBuilder::default()
+            .id(id)
+            .process(self.clone())
+            .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
+            .kernel_stack(kernel_stack_bottom)
+            .priority(priority)
+            .build();
+        self.add_thread(thread.clone()).unwrap();
+        thread
+    }
 }
 
 pub static mut NEXT_USER_STACK: usize = 0x47000000;
@@ -81,7 +92,7 @@ pub const MAX_USER_STACK: usize = 0x48000000;
 pub struct UserProgram {
     pub entry: usize,
     pub sp: usize,
-    pub address_space: Arc<AddressSpace>,
+    pub process: Arc<Process>,
     pub priority: SchedulerPriority,
 }
 
@@ -115,16 +126,15 @@ pub fn spawn_user_program_hardcoded_stack(prog: UserProgram) -> ThreadRef {
         }
         NEXT_USER_STACK = stack_end;
     }
-    spawn_user(
+    prog.process.spawn_user(
         unsafe { crt0 },
         stack_end.try_into().unwrap(),
-        prog.address_space,
         prog.entry,
         prog.priority,
     )
 }
 
-pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
+pub fn setup_threads(kernel_process: Arc<Process>) {
     let time = riscv::register::time::read64();
     info!("Current time: {}", time);
     println!();
@@ -132,22 +142,14 @@ pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
 
     unsafe { create_initial_invalid_thread() };
 
-    let driver_task = spawn_kernel(
-        driver_task,
-        kernel_address_space.clone(),
-        SchedulerPriority::P1,
-    );
+    let driver_task = kernel_process.spawn_kernel(driver_task, SchedulerPriority::P1);
     schedule_thread(driver_task);
 
-    let executor = spawn_kernel(
-        executor,
-        kernel_address_space.clone(),
-        SchedulerPriority::P1,
-    );
+    let executor = kernel_process.spawn_kernel(executor, SchedulerPriority::P1);
     info!("Spawned executor thread {}", executor.id);
     schedule_thread(executor);
 
-    let user_as = Arc::new(AddressSpace::new());
+    let user_as = AddressSpace::new();
     map_kernel_sections(&user_as);
 
     let user_start: u64 = 0x45000000;
@@ -163,35 +165,41 @@ pub fn setup_threads(kernel_address_space: Arc<AddressSpace>) {
         MappingFlags::new().with_user(true),
     );
 
+    let user_process = ProcessBuilder::default()
+        .id(1)
+        .address_space(user_as)
+        .build()
+        .unwrap();
+
     let user_programs: [UserProgram; _] = [
         UserProgram {
             entry: unsafe { user1 as usize },
             sp: 0,
-            address_space: user_as.clone(),
+            process: user_process.clone(),
             priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process1 as usize },
             sp: 0,
-            address_space: user_as.clone(),
+            process: user_process.clone(),
             priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process2 as usize },
             sp: 0,
-            address_space: user_as.clone(),
+            process: user_process.clone(),
             priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { og_process3 as usize },
             sp: 0,
-            address_space: user_as.clone(),
+            process: user_process.clone(),
             priority: SchedulerPriority::P1,
         },
         UserProgram {
             entry: unsafe { scull_user as usize },
             sp: 0,
-            address_space: user_as.clone(),
+            process: user_process.clone(),
             priority: SchedulerPriority::P1,
         },
     ];

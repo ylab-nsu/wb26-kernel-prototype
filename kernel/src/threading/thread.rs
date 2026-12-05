@@ -1,7 +1,8 @@
 use crate::arch::traits::{TargetContext, TargetPlatform, TargetTrapFrame};
-use crate::arch::{AddressSpace, Context, Platform, TrapFrame};
+use crate::arch::{Context, Platform, TrapFrame};
 use crate::sync::current_core_id;
-use crate::threading::scheduler::SchedulerPriority;
+use crate::threading::process::Process;
+use crate::threading::scheduler::{reschedule, SchedulerPriority};
 use alloc::sync::{Arc, Weak};
 use cordyceps::mpsc_queue::Links;
 use cordyceps::Linked;
@@ -11,7 +12,7 @@ use core::mem::{offset_of, ManuallyDrop};
 use core::num::NonZeroUsize;
 use core::ops::Deref;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use derive_setters::Setters;
 use pinned_init::{cast_init, init, InPlaceInit, Init};
 use sync_unsafe_cell::SyncUnsafeCell;
@@ -48,9 +49,8 @@ pub struct ThreadBuilder {
     #[setters(strip_option)]
     id: Option<usize>,
     #[setters(strip_option)]
-    address_space: Option<Arc<AddressSpace>>,
+    process: Option<Arc<Process>>,
     not_valid: bool,
-    is_user: bool,
     #[setters(strip_option)]
     priority: Option<SchedulerPriority>,
 }
@@ -71,9 +71,8 @@ impl ThreadBuilder {
             initial_arg3,
             kernel_stack,
             id,
-            address_space,
+            process,
             not_valid,
-            is_user,
             priority,
         } = self;
 
@@ -92,6 +91,18 @@ impl ThreadBuilder {
 
         debug_assert!(!trap_frame.is_null());
         debug_assert!(trap_frame.is_aligned());
+
+        let process = match (process, not_valid) {
+            (Some(t), _) => Some(t),
+            (None, false) => panic!("Must specify a process for a valid thread"),
+            (None, true) => None,
+        };
+
+        let is_user = if let Some(ref process) = process {
+            !process.is_kernel
+        } else {
+            false
+        };
 
         let initial_user_sp: usize = match (initial_user_sp, is_user) {
             (Some(user_sp), true) => user_sp.get(),
@@ -115,25 +126,14 @@ impl ThreadBuilder {
             );
         }
 
-        let address_space = match (address_space, not_valid) {
-            (Some(t), _) => Some(t),
-            (None, false) => {
-                let t = Arc::new(AddressSpace::new());
-
-                Some(t)
-            }
-            (None, true) => None,
-        };
-
         ThreadRef(
             Arc::init(init!(Thread {
                 id,
                 context <- unsafe_cell_init(
                     Context::init(_initial_return_trap as *const () as usize, trap_frame.addr())
                 ),
-                address_space: address_space,
-                valid: !not_valid,
-                is_user,
+                process,
+                state: AtomicThreadState::from_valid(!not_valid),
                 claimed_lock: AtomicUsize::new(usize::MAX),
                 used_lock: AtomicBool::new(false),
                 is_enqueued: AtomicBool::new(false),
@@ -150,9 +150,8 @@ impl ThreadBuilder {
 pub struct Thread {
     pub context: UnsafeCell<Context>,
     pub id: usize,
-    pub address_space: Option<Arc<AddressSpace>>,
-    pub valid: bool,
-    pub is_user: bool,
+    pub process: Option<Arc<Process>>,
+    state: AtomicThreadState,
     claimed_lock: AtomicUsize,
     used_lock: AtomicBool,
     pub is_enqueued: AtomicBool,
@@ -164,9 +163,16 @@ unsafe impl Sync for Thread {}
 unsafe impl Send for Thread {}
 
 impl Thread {
-    pub fn terminate(&mut self) {
-        self.valid = false;
-        self.address_space.take();
+    pub fn terminate(&self) -> Result<(), AlreadyDead> {
+        self.state.set_terminating()
+    }
+
+    pub fn is_not_dead(&self) -> bool {
+        self.state.is_not_dead()
+    }
+
+    pub fn is_terminating_user(&self) -> bool {
+        self.state.is_terminating_user()
     }
 
     /// Create the stub element for a new intrusive queue.
@@ -175,9 +181,8 @@ impl Thread {
         Thread {
             id: usize::MAX,
             context: UnsafeCell::new(Context::NEW_STUB),
-            address_space: None,
-            valid: false,
-            is_user: false,
+            process: None,
+            state: AtomicThreadState::new(ThreadState::Dead),
             claimed_lock: AtomicUsize::new(usize::MAX),
             used_lock: AtomicBool::new(false),
             is_enqueued: AtomicBool::new(false),
@@ -203,6 +208,83 @@ unsafe impl Linked<Links<Thread>> for Thread {
     }
 }
 
+#[repr(u8)]
+pub enum ThreadState {
+    Alive = 0,
+    Terminating = 1,
+    Dead = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidState;
+
+impl TryFrom<u8> for ThreadState {
+    type Error = InvalidState;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(ThreadState::Alive),
+            1 => Ok(ThreadState::Terminating),
+            2 => Ok(ThreadState::Dead),
+            _ => Err(InvalidState),
+        }
+    }
+}
+
+impl Into<u8> for ThreadState {
+    fn into(self) -> u8 {
+        self as u8
+    }
+}
+
+#[derive(Debug)]
+pub struct AtomicThreadState(AtomicU8);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlreadyDead;
+
+impl AtomicThreadState {
+    pub const fn new(value: ThreadState) -> Self {
+        AtomicThreadState(AtomicU8::new(value as u8))
+    }
+
+    pub const fn from_valid(value: bool) -> Self {
+        AtomicThreadState(AtomicU8::new(if value {
+            ThreadState::Alive
+        } else {
+            ThreadState::Dead
+        } as u8))
+    }
+
+    pub fn is_not_dead(&self) -> bool {
+        self.0.load(Ordering::Relaxed) != ThreadState::Dead.into()
+    }
+
+    pub fn is_terminating_user(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == ThreadState::Alive.into()
+    }
+
+    pub fn set_terminating(&self) -> Result<(), AlreadyDead> {
+        self.0
+            .compare_exchange(
+                ThreadState::Alive.into(),
+                ThreadState::Terminating.into(),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .map(|_| ())
+            .map_err(|_| AlreadyDead)
+    }
+
+    fn set_dead(&self) -> Result<(), AlreadyDead> {
+        if self.0.swap(ThreadState::Dead.into(), Ordering::Relaxed) == ThreadState::Dead.into() {
+            Err(AlreadyDead)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 /// Thread wrapper for exclusive access when the thread is being executed
 /// on this CPU. Provides methods that allow access to exclusive fields.
 /// Some accesses may still need some synchronization such as disabling
@@ -219,7 +301,11 @@ impl Deref for CurrentThread {
 }
 
 impl CurrentThread {
-    // exclusive methods
+    pub fn exit(&self) -> ! {
+        _ = self.state.set_dead();
+        reschedule();
+        panic!("Should have exited the current thread!");
+    }
 }
 
 macro_rules! convert_arc {
@@ -328,6 +414,10 @@ pub struct ThreadWeak(Weak<Thread>);
 impl ThreadWeak {
     pub fn upgrade(&self) -> Option<ThreadRef> {
         self.0.upgrade().map(ThreadRef)
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.0.strong_count() > 0
     }
 }
 

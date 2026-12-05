@@ -22,9 +22,10 @@ pub unsafe fn switch_to(next: ClaimedThreadRef, schedule_prev: bool) {
     let next_id = next.id;
 
     unsafe {
-        next.address_space
+        next.process
             .as_ref()
-            .expect("Trying to switch to thread without address space")
+            .expect("Trying to switch to thread without process")
+            .address_space
             .switch();
     }
 

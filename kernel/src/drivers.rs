@@ -1,5 +1,6 @@
 use crate::arch::traits::{TargetAddressSpace, TargetPlatform};
-use crate::arch::{AddressSpace, Platform};
+use crate::arch::Platform;
+use crate::threading::process::Process;
 use crate::threading::scheduler::reschedule;
 use alloc::sync::{Arc, Weak};
 use heapless::mpmc;
@@ -11,19 +12,19 @@ pub enum TestDriverMessage {
     PrintString {
         user_addr: usize,
         len: usize,
-        address_space: Arc<AddressSpace>,
+        process: Arc<Process>,
     },
     WriteScull {
         user_src: usize,
         scull_dst: usize,
         count: usize,
-        address_space: Arc<AddressSpace>,
+        process: Arc<Process>,
     },
     ReadScull {
         user_dst: usize,
         scull_src: usize,
         count: usize,
-        address_space: Weak<AddressSpace>, // If the address space is dead, no need to read
+        process: Weak<Process>, // If the process is dead, no need to read
     },
 }
 
@@ -70,9 +71,9 @@ pub extern "C" fn driver_task() -> ! {
             Some(TestDriverMessage::PrintString {
                 user_addr,
                 len,
-                address_space,
+                process,
             }) => unsafe {
-                address_space.switch();
+                process.address_space.switch();
                 let ptr = user_addr/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
                 let s = core::slice::from_raw_parts(ptr, len);
                 info!("PrintString");
@@ -84,9 +85,9 @@ pub extern "C" fn driver_task() -> ! {
                 user_src,
                 scull_dst,
                 count: len,
-                address_space,
+                process,
             }) => unsafe {
-                address_space.switch();
+                process.address_space.switch();
                 info!("WriteScull something");
                 assert!(scull_dst + len <= SCULL_AREA.len());
                 let src = user_src/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
@@ -97,10 +98,10 @@ pub extern "C" fn driver_task() -> ! {
                 user_dst,
                 scull_src,
                 count: len,
-                address_space,
+                process,
             }) => unsafe {
-                if let Some(strong) = address_space.upgrade() {
-                    strong.switch();
+                if let Some(strong) = process.upgrade() {
+                    strong.address_space.switch();
                     info!("ReadScull something");
                     assert!(scull_src + len <= SCULL_AREA.len());
                     let dst = user_dst/*.wrapping_sub(Platform::get_user_va_offset())*/ as *mut u8;

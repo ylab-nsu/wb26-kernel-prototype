@@ -57,10 +57,11 @@ static SCHEDULER_QUEUES: [&'static MpscQueue<Thread>; SchedulerPriority::COUNT] 
 
 #[export_name = "_reschedule_rust"]
 pub extern "C" fn reschedule() {
-    let (prev_is_valid, prev_priority) = with_current(|current| (current.valid, current.priority));
+    let (prev_is_valid, prev_priority) =
+        with_current(|current| (current.is_not_dead(), current.priority));
 
     let next = if prev_is_valid {
-        match dequeue_thread(SchedulerPriority::P_LOWEST) {
+        match next_valid_thread(SchedulerPriority::P_LOWEST) {
             Some(t) => t,
             None => {
                 info!("Scheduler queue is empty, returning back to previous thread");
@@ -68,7 +69,7 @@ pub extern "C" fn reschedule() {
             }
         }
     } else {
-        match dequeue_thread(prev_priority) {
+        match next_valid_thread(prev_priority) {
             Some(t) => t,
             None => panic!("Scheduler queue is empty, and previous thread is invalid"),
         }
@@ -88,6 +89,18 @@ pub fn schedule_thread(thread: ThreadRef) {
         .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
         .expect("Thread is already scheduled in another queue");
     SCHEDULER_QUEUES[thread.priority as usize].enqueue(thread);
+}
+
+#[inline]
+fn next_valid_thread(minimum_priority: SchedulerPriority) -> Option<ThreadRef> {
+    loop {
+        let thread = dequeue_thread(minimum_priority);
+        match thread {
+            Some(thread) if thread.is_not_dead() => break Some(thread),
+            None => break None,
+            _ => (),
+        }
+    }
 }
 
 #[inline]

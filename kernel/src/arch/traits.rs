@@ -129,6 +129,8 @@ pub trait TargetPhysicalAllocation: core::fmt::Debug + core::fmt::Display {
 }
 
 pub trait TargetTrapFrame: Default + Clone {
+    fn is_usermode(&self) -> bool;
+
     fn with_pc(self, pc: usize) -> Self;
     fn with_sp(self, sp: usize) -> Self;
     fn with_arg0(self, arg0: usize) -> Self;

@@ -1,6 +1,7 @@
 use crate::arch::traits::TargetTrapFrame;
 use crate::arch::TrapFrame;
 use crate::syscall::handle_syscall;
+use crate::threading::thread::with_current;
 use riscv::interrupt::{Exception, Interrupt, Trap};
 use riscv::register::mtvec::TrapMode;
 use riscv::register::stvec::Stvec;
@@ -49,6 +50,11 @@ const _: () = {
 };
 
 impl TargetTrapFrame for RiscvTrapFrame {
+    fn is_usermode(&self) -> bool {
+        const SSTATUS_SPP: usize = 0x100;
+        self.sstatus & SSTATUS_SPP == 0
+    }
+
     fn with_pc(mut self, pc: usize) -> Self {
         self.pc = pc;
         self
@@ -166,5 +172,12 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
             println!("exception:{cause:?}");
         }
     }
+
+    with_current(|thread| {
+        if frame.is_usermode() && !thread.is_terminating_user() {
+            thread.exit();
+        }
+    });
+
     need_reschedule
 }

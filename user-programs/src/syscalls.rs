@@ -61,3 +61,14 @@ pub fn sched_yield() {
         );
     }
 }
+
+pub fn exit(code: i32) -> ! {
+    unsafe {
+        asm!(
+        "ecall",
+        in("a0") code,
+        in("a7") 6,
+        options(nostack, noreturn),
+        );
+    }
+}
