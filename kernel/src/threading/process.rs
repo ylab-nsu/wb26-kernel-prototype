@@ -78,8 +78,6 @@ impl Process {
             return Err(TerminateError::CannotTerminateKernel);
         }
 
-        let mut stop_current: bool = false;
-
         {
             let mut inner = self.inner.lock();
             if inner.terminated {
@@ -92,20 +90,11 @@ impl Process {
                 let Some(thread) = thread_ref.upgrade() else {
                     continue;
                 };
-                if with_current(|current| core::ptr::eq(&*thread, &**current)) {
-                    stop_current = true;
-                }
                 _ = thread.terminate();
             }
         };
 
         info!("Process {} exited with {:?}", self.id, status);
-
-        with_current(|current| {
-            if stop_current {
-                current.exit();
-            }
-        });
 
         Ok(())
     }

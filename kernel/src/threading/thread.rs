@@ -261,7 +261,7 @@ impl AtomicThreadState {
     }
 
     pub fn is_terminating_user(&self) -> bool {
-        self.0.load(Ordering::Relaxed) == ThreadState::Alive.into()
+        self.0.load(Ordering::Relaxed) == ThreadState::Terminating.into()
     }
 
     pub fn set_terminating(&self) -> Result<(), AlreadyDead> {

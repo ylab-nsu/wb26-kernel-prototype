@@ -2,6 +2,7 @@ use crate::arch::traits::{TargetAddressSpace, TargetPlatform};
 use crate::arch::Platform;
 use crate::threading::process::Process;
 use crate::threading::scheduler::reschedule;
+use crate::threading::thread::with_current;
 use alloc::sync::{Arc, Weak};
 use heapless::mpmc;
 
@@ -80,6 +81,7 @@ pub extern "C" fn driver_task() -> ! {
                 print!("`");
                 print!("{}", core::str::from_utf8_unchecked(s));
                 println!("`");
+                with_current(|current| current.process.as_ref().unwrap().address_space.switch());
             },
             Some(TestDriverMessage::WriteScull {
                 user_src,
@@ -93,6 +95,7 @@ pub extern "C" fn driver_task() -> ! {
                 let src = user_src/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
                 let dst = SCULL_AREA.as_mut_ptr().add(scull_dst);
                 core::ptr::copy(src, dst, len);
+                with_current(|current| current.process.as_ref().unwrap().address_space.switch());
             },
             Some(TestDriverMessage::ReadScull {
                 user_dst,
@@ -107,6 +110,9 @@ pub extern "C" fn driver_task() -> ! {
                     let dst = user_dst/*.wrapping_sub(Platform::get_user_va_offset())*/ as *mut u8;
                     let src = SCULL_AREA.as_ptr().add(scull_src);
                     core::ptr::copy(src, dst, len);
+                    with_current(|current| {
+                        current.process.as_ref().unwrap().address_space.switch()
+                    });
                 } else {
                     info!("ReadScull is skipped because address space for result is dead");
                 }

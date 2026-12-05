@@ -9,9 +9,7 @@ fn get_current_process() -> Arc<Process> {
 }
 
 fn get_current_process_weak() -> Weak<Process> {
-    Arc::downgrade(&with_current(|current| {
-        current.process.as_ref().unwrap().clone()
-    }))
+    Arc::downgrade(&get_current_process())
 }
 
 pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usize, _arg4: usize) {
