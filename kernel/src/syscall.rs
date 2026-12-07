@@ -1,4 +1,4 @@
-use crate::drivers::{put_into_queue, TestDriverMessage, TEST_DRIVER_QUEUE};
+use crate::drivers::{TestDriverMessage, TEST_DRIVER_QUEUE};
 use crate::initramfs::get_file_from_initramfs;
 use crate::threading::exec::{ExecError, ProcessLoader};
 use crate::threading::process::{ExitStatus, Process};
@@ -29,9 +29,8 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
     };
 
     match syscall {
-        SyscallNumber::PrintNumber => put_into_queue(
-            TestDriverMessage::PrintNumber { number: arg1 },
-            TEST_DRIVER_QUEUE.as_view(),
+        SyscallNumber::PrintNumber => TEST_DRIVER_QUEUE.enqueue(
+            TestDriverMessage::PrintNumber { number: arg1 }
         ),
         SyscallNumber::PrintStr => {
             let ptr = arg1 as *const u8;
@@ -44,30 +43,27 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
                 core::str::from_utf8_unchecked(slice)
             };
 
-            put_into_queue(
+            TEST_DRIVER_QUEUE.enqueue(
                 TestDriverMessage::PrintString {
                     string: String::from(string),
-                },
-                TEST_DRIVER_QUEUE.as_view(),
+                }
             )
         }
-        SyscallNumber::WriteScull => put_into_queue(
+        SyscallNumber::WriteScull => TEST_DRIVER_QUEUE.enqueue(
             TestDriverMessage::WriteScull {
                 user_src: arg1,
                 scull_dst: arg2,
                 count: arg3,
                 process: copy_current_process(),
-            },
-            TEST_DRIVER_QUEUE.as_view(),
+            }
         ),
-        SyscallNumber::ReadScull => put_into_queue(
+        SyscallNumber::ReadScull => TEST_DRIVER_QUEUE.enqueue(
             TestDriverMessage::ReadScull {
                 user_dst: arg1,
                 scull_src: arg2,
                 count: arg3,
                 process: copy_current_process_weak(),
-            },
-            TEST_DRIVER_QUEUE.as_view(),
+            }
         ),
         SyscallNumber::SchedYield => reschedule(),
         SyscallNumber::Exit => {
