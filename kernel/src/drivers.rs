@@ -1,13 +1,20 @@
-use core::{future::poll_fn, task::{Poll, Waker}};
+use cordyceps::Linked;
+use cordyceps::{mpsc_queue::Links, MpscQueue};
+use core::{
+    future::poll_fn,
+    ptr::NonNull,
+    task::{Poll, Waker},
+};
 
 use crate::arch::traits::{TargetAddressSpace, TargetPlatform};
 use crate::arch::Platform;
-use crate::sync::{Mutex};
+use crate::sync::Mutex;
 use crate::threading::process::Process;
-use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
-use alloc::sync::{Arc, Weak};
-use heapless::mpmc;
+use alloc::{
+    boxed::Box,
+    sync::{Arc, Weak},
+};
 
 pub enum TestDriverMessage {
     PrintNumber {
@@ -32,51 +39,79 @@ pub enum TestDriverMessage {
     },
 }
 
-#[allow(deprecated)]
-pub static TEST_DRIVER_QUEUE: mpmc::Queue<TestDriverMessage, 32> = mpmc::Queue::new();
+struct MessageNode<T> {
+    links: Links<Self>,
+    message: Option<T>, // None only for stub node
+}
+
+unsafe impl<T> Linked<Links<Self>> for MessageNode<T> {
+    type Handle = Box<Self>;
+
+    fn into_ptr(handle: Self::Handle) -> NonNull<Self> {
+        unsafe { NonNull::new_unchecked(Box::into_raw(handle)) }
+    }
+
+    unsafe fn from_ptr(ptr: NonNull<Self>) -> Self::Handle {
+        unsafe { Box::from_raw(ptr.as_ptr()) }
+    }
+
+    unsafe fn links(ptr: NonNull<Self>) -> NonNull<Links<Self>> {
+        unsafe { NonNull::new_unchecked(&raw mut (*ptr.as_ptr()).links) }
+    }
+}
+
+pub struct DriverMessageQueue<T> {
+    queue: MpscQueue<MessageNode<T>>,
+    waker: Mutex<Option<Waker>>,
+}
+
+impl<T> DriverMessageQueue<T> {
+    pub fn enqueue(&self, message: T) {
+        let node = Box::new(MessageNode {
+            links: Links::new(),
+            message: Some(message),
+        });
+        Platform::interrupt_free(|| {
+            self.queue.enqueue(node);
+            let waker_from_mutex = self.waker.lock().take();
+            if let Some(waker) = waker_from_mutex {
+                waker.wake();
+            }
+        });
+    }
+
+    async fn dequeue(&self) -> T {
+        let node = poll_fn(|cx| {
+            let waker = cx.waker().clone();
+            Platform::interrupt_free(|| {
+                let mut waker_under_mutex = self.waker.lock();
+                if let Some(node) = self.queue.dequeue() {
+                    return Poll::Ready(node);
+                }
+                waker_under_mutex.replace(waker);
+                Poll::Pending
+            })
+        })
+        .await;
+        node.message.expect("the queue never returns its stub")
+    }
+}
+
+static TEST_DRIVER_QUEUE_STUB: MessageNode<TestDriverMessage> = MessageNode {
+    links: Links::new_stub(),
+    message: None,
+};
+
+pub static TEST_DRIVER_QUEUE: DriverMessageQueue<TestDriverMessage> = DriverMessageQueue {
+    queue: unsafe { MpscQueue::new_with_static_stub(&TEST_DRIVER_QUEUE_STUB) },
+    waker: Mutex::new(None),
+};
 
 static mut SCULL_AREA: [u8; 1024] = [0; _];
 
-static DRIVER_WAKER: Mutex<Option<Waker>> = Mutex::new(None);
-
-pub fn put_into_queue(message: TestDriverMessage, queue: &mpmc::QueueView<TestDriverMessage>) {
-    let mut message = message;
-    loop {
-        match Platform::interrupt_free(|| {
-            let mut res = queue.enqueue(message);
-            if let Err(v) = res {
-                res = queue.enqueue(v);
-            }
-            res
-        }) {
-            Ok(_) => break,
-            Err(v) => {
-                message = v;
-                info!("Cannot put element into queue, park current thread and reschedule");
-                reschedule();
-            }
-        }
-    }
-    if let Some(waker) = DRIVER_WAKER.lock().take() {
-        waker.wake();
-    }
-}
-
-async fn take_from_queue() -> TestDriverMessage {
-    poll_fn(|cx| {
-        if let Some(message) = Platform::interrupt_free(|| TEST_DRIVER_QUEUE.dequeue()) {
-            return Poll::Ready(message);
-        }
-
-        DRIVER_WAKER.lock().replace(cx.waker().clone());
-        Poll::Pending
-    })
-    .await
-}
-
 pub async fn driver_task() {
     loop {
-        let message = take_from_queue().await;
+        let message = TEST_DRIVER_QUEUE.dequeue().await;
         match message {
             TestDriverMessage::PrintNumber { number } => info!("PrintNumber: {}", number),
             TestDriverMessage::PrintString {
