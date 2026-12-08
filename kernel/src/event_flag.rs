@@ -98,7 +98,7 @@ impl EventFlagInner {
 }
 
 struct Blocking;
-struct Async;
+pub(crate) struct Async;
 
 pub trait EventFlagFlavor {}
 impl EventFlagFlavor for Blocking {}

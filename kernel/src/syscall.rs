@@ -1,4 +1,4 @@
-use crate::drivers::{TestDriverMessage, TEST_DRIVER_QUEUE};
+use crate::drivers::{PrintDriverMessage, ScullDriverMessage, PRINT_DRIVER_QUEUE, SCULL_DRIVER_QUEUE};
 use crate::initramfs::get_file_from_initramfs;
 use crate::threading::exec::{ExecError, ProcessLoader};
 use crate::threading::process::{ExitStatus, Process};
@@ -29,8 +29,8 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
     };
 
     match syscall {
-        SyscallNumber::PrintNumber => TEST_DRIVER_QUEUE.enqueue(
-            TestDriverMessage::PrintNumber { number: arg1 }
+        SyscallNumber::PrintNumber => PRINT_DRIVER_QUEUE.enqueue(
+            PrintDriverMessage::PrintNumber { number: arg1 }
         ),
         SyscallNumber::PrintStr => {
             let ptr = arg1 as *const u8;
@@ -43,22 +43,22 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
                 core::str::from_utf8_unchecked(slice)
             };
 
-            TEST_DRIVER_QUEUE.enqueue(
-                TestDriverMessage::PrintString {
+            PRINT_DRIVER_QUEUE.enqueue(
+                PrintDriverMessage::PrintString {
                     string: String::from(string),
                 }
             )
         }
-        SyscallNumber::WriteScull => TEST_DRIVER_QUEUE.enqueue(
-            TestDriverMessage::WriteScull {
+        SyscallNumber::WriteScull => SCULL_DRIVER_QUEUE.enqueue(
+            ScullDriverMessage::WriteScull {
                 user_src: arg1,
                 scull_dst: arg2,
                 count: arg3,
                 process: copy_current_process(),
             }
         ),
-        SyscallNumber::ReadScull => TEST_DRIVER_QUEUE.enqueue(
-            TestDriverMessage::ReadScull {
+        SyscallNumber::ReadScull => SCULL_DRIVER_QUEUE.enqueue(
+            ScullDriverMessage::ReadScull {
                 user_dst: arg1,
                 scull_src: arg2,
                 count: arg3,
@@ -102,7 +102,7 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
                     copy_current_process(),
                 )));
             }
-        },
+        }
     }
 }
 
