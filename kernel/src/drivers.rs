@@ -1,14 +1,10 @@
 use cordyceps::Linked;
 use cordyceps::{mpsc_queue::Links, MpscQueue};
-use core::{
-    future::poll_fn,
-    ptr::NonNull,
-    task::{Poll, Waker},
-};
+use core::ptr::NonNull;
 
 use crate::arch::traits::{TargetAddressSpace, TargetPlatform};
 use crate::arch::Platform;
-use crate::sync::Mutex;
+use crate::event_flag::{Async, EventFlag};
 use crate::threading::process::Process;
 use crate::threading::thread::with_current;
 use alloc::{
@@ -16,7 +12,7 @@ use alloc::{
     sync::{Arc, Weak},
 };
 
-pub enum TestDriverMessage {
+pub enum PrintDriverMessage {
     PrintNumber {
         number: usize,
     },
@@ -24,7 +20,10 @@ pub enum TestDriverMessage {
         user_addr: usize,
         len: usize,
         process: Arc<Process>,
-    },
+    }
+}
+
+pub enum SkullDriverMessage {
     WriteScull {
         user_src: usize,
         scull_dst: usize,
@@ -36,7 +35,7 @@ pub enum TestDriverMessage {
         scull_src: usize,
         count: usize,
         process: Weak<Process>, // If the process is dead, no need to read
-    },
+    }
 }
 
 struct MessageNode<T> {
@@ -62,7 +61,7 @@ unsafe impl<T> Linked<Links<Self>> for MessageNode<T> {
 
 pub struct DriverMessageQueue<T> {
     queue: MpscQueue<MessageNode<T>>,
-    waker: Mutex<Option<Waker>>,
+    ready: EventFlag<Async>,
 }
 
 impl<T> DriverMessageQueue<T> {
@@ -71,50 +70,46 @@ impl<T> DriverMessageQueue<T> {
             links: Links::new(),
             message: Some(message),
         });
-        Platform::interrupt_free(|| {
-            self.queue.enqueue(node);
-            let waker_from_mutex = self.waker.lock().take();
-            if let Some(waker) = waker_from_mutex {
-                waker.wake();
-            }
-        });
+        Platform::interrupt_free(|| self.queue.enqueue(node));
+        self.ready.notify();
     }
 
     async fn dequeue(&self) -> T {
-        let node = poll_fn(|cx| {
-            let waker = cx.waker().clone();
-            Platform::interrupt_free(|| {
-                let mut waker_under_mutex = self.waker.lock();
-                if let Some(node) = self.queue.dequeue() {
-                    return Poll::Ready(node);
-                }
-                waker_under_mutex.replace(waker);
-                Poll::Pending
-            })
-        })
-        .await;
-        node.message.expect("the queue never returns its stub")
+        loop {
+            if let Some(node) = Platform::interrupt_free(|| self.queue.dequeue()) {
+                return node.message.expect("the queue never returns None");
+            }
+            self.ready.notified().await;
+        }
     }
 }
 
-static TEST_DRIVER_QUEUE_STUB: MessageNode<TestDriverMessage> = MessageNode {
+static PRINT_DRIVER_QUEUE_STUB: MessageNode<PrintDriverMessage> = MessageNode {
     links: Links::new_stub(),
     message: None,
 };
+pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> = DriverMessageQueue {
+    queue: unsafe { MpscQueue::new_with_static_stub(&PRINT_DRIVER_QUEUE_STUB) },
+    ready: EventFlag::new_async(),
+};
 
-pub static TEST_DRIVER_QUEUE: DriverMessageQueue<TestDriverMessage> = DriverMessageQueue {
-    queue: unsafe { MpscQueue::new_with_static_stub(&TEST_DRIVER_QUEUE_STUB) },
-    waker: Mutex::new(None),
+static SCULL_DRIVER_QUEUE_STUB: MessageNode<SkullDriverMessage> = MessageNode {
+    links: Links::new_stub(),
+    message: None,
+};
+pub static SCULL_DRIVER_QUEUE: DriverMessageQueue<SkullDriverMessage> = DriverMessageQueue {
+    queue: unsafe { MpscQueue::new_with_static_stub(&SCULL_DRIVER_QUEUE_STUB) },
+    ready: EventFlag::new_async(),
 };
 
 static mut SCULL_AREA: [u8; 1024] = [0; _];
 
-pub async fn driver_task() {
+pub async fn driver_print() {
     loop {
-        let message = TEST_DRIVER_QUEUE.dequeue().await;
+        let message = PRINT_DRIVER_QUEUE.dequeue().await;
         match message {
-            TestDriverMessage::PrintNumber { number } => info!("PrintNumber: {}", number),
-            TestDriverMessage::PrintString {
+            PrintDriverMessage::PrintNumber { number } => info!("PrintNumber: {}", number),
+            PrintDriverMessage::PrintString {
                 user_addr,
                 len,
                 process,
@@ -127,8 +122,16 @@ pub async fn driver_task() {
                 print!("{}", core::str::from_utf8_unchecked(s));
                 println!("`");
                 with_current(|current| current.process.as_ref().unwrap().address_space.switch());
-            },
-            TestDriverMessage::WriteScull {
+            }
+        }
+    }
+}
+
+pub async fn driver_scull() {
+    loop {
+        let message = SCULL_DRIVER_QUEUE.dequeue().await;
+        match message {
+            SkullDriverMessage::WriteScull {
                 user_src,
                 scull_dst,
                 count: len,
@@ -142,7 +145,7 @@ pub async fn driver_task() {
                 core::ptr::copy(src, dst, len);
                 with_current(|current| current.process.as_ref().unwrap().address_space.switch());
             },
-            TestDriverMessage::ReadScull {
+            SkullDriverMessage::ReadScull {
                 user_dst,
                 scull_src,
                 count: len,
@@ -161,7 +164,7 @@ pub async fn driver_task() {
                 } else {
                     info!("ReadScull is skipped because address space for result is dead");
                 }
-            },
+            }
         }
     }
 }
