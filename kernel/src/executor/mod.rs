@@ -10,7 +10,14 @@ use core::future::Future;
 use alloc::sync::Arc;
 use crossbeam_queue::SegQueue;
 
-use crate::{drivers::driver_task, executor::{futures::{sleep, yield_now}, task::Task}, time::Duration};
+use crate::{
+    drivers::{driver_print, driver_scull},
+    executor::{
+        futures::{sleep, yield_now},
+        task::Task,
+    },
+    time::Duration,
+};
 
 pub mod futures;
 
@@ -90,7 +97,8 @@ pub extern "C" fn executor() -> ! {
         debug!("Finish2");
     });
 
-    Executor::get().spawn(driver_task());
+    Executor::get().spawn(driver_print());
+    Executor::get().spawn(driver_scull());
 
     Executor::worker(&Executor::get().task_queue);
 
