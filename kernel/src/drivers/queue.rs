@@ -1,0 +1,68 @@
+use alloc::boxed::Box;
+use cordyceps::{mpsc_queue::Links, Linked, MpscQueue};
+use core::ptr::NonNull;
+
+use crate::arch::{traits::TargetPlatform, Platform};
+use crate::event_flag::{Async, EventFlag};
+
+pub(super) struct MessageNode<T> {
+    links: Links<Self>,
+    message: Option<T>, // None only for stub node
+}
+
+impl<T> MessageNode<T> {
+    pub const fn new_stub() -> Self {
+        Self {
+            links: Links::new_stub(),
+            message: None,
+        }
+    }
+}
+
+unsafe impl<T> Linked<Links<Self>> for MessageNode<T> {
+    type Handle = Box<Self>;
+
+    fn into_ptr(handle: Self::Handle) -> NonNull<Self> {
+        unsafe { NonNull::new_unchecked(Box::into_raw(handle)) }
+    }
+
+    unsafe fn from_ptr(ptr: NonNull<Self>) -> Self::Handle {
+        unsafe { Box::from_raw(ptr.as_ptr()) }
+    }
+
+    unsafe fn links(ptr: NonNull<Self>) -> NonNull<Links<Self>> {
+        unsafe { NonNull::new_unchecked(&raw mut (*ptr.as_ptr()).links) }
+    }
+}
+
+pub struct DriverMessageQueue<T> {
+    queue: MpscQueue<MessageNode<T>>,
+    ready: EventFlag<Async>,
+}
+
+impl<T> DriverMessageQueue<T> {
+    pub(super) const unsafe fn new(stub: &'static MessageNode<T>) -> Self {
+        Self {
+            queue: unsafe { MpscQueue::new_with_static_stub(stub) },
+            ready: EventFlag::new_async(),
+        }
+    }
+
+    pub fn enqueue(&self, message: T) {
+        let node = Box::new(MessageNode {
+            links: Links::new(),
+            message: Some(message),
+        });
+        Platform::interrupt_free(|| self.queue.enqueue(node));
+        self.ready.notify();
+    }
+
+    pub(super) async fn dequeue(&self) -> T {
+        loop {
+            if let Some(node) = Platform::interrupt_free(|| self.queue.dequeue()) {
+                return node.message.expect("the queue never returns None");
+            }
+            self.ready.notified().await;
+        }
+    }
+}
