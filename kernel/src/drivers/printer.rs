@@ -7,9 +7,8 @@ pub enum PrintDriverMessage {
 }
 
 static PRINT_DRIVER_QUEUE_STUB: MessageNode<PrintDriverMessage> = MessageNode::new_stub();
-pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> = unsafe {
-    DriverMessageQueue::new(&PRINT_DRIVER_QUEUE_STUB)
-};
+pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> =
+    unsafe { DriverMessageQueue::new(&PRINT_DRIVER_QUEUE_STUB) };
 
 pub async fn driver_print() {
     loop {
