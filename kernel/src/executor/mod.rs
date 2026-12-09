@@ -11,7 +11,7 @@ use alloc::sync::Arc;
 use crossbeam_queue::SegQueue;
 
 use crate::{
-    drivers::{driver_print, driver_scull},
+    drivers::{printer::driver_print, scull::driver_scull},
     executor::{
         futures::{sleep, yield_now},
         task::Task,
