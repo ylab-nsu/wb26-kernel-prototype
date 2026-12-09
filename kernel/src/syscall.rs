@@ -1,6 +1,7 @@
-use crate::drivers::{PrintDriverMessage, ScullDriverMessage, PRINT_DRIVER_QUEUE, SCULL_DRIVER_QUEUE};
 use crate::initramfs::get_file_from_initramfs;
 use crate::threading::exec::{ExecError, ProcessLoader};
+use crate::drivers::printer::{PrintDriverMessage, PRINT_DRIVER_QUEUE};
+use crate::drivers::scull::{ScullDriverMessage, SCULL_DRIVER_QUEUE};
 use crate::threading::process::{ExitStatus, Process};
 use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
@@ -30,7 +31,7 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
 
     match syscall {
         SyscallNumber::PrintNumber => PRINT_DRIVER_QUEUE.enqueue(
-            PrintDriverMessage::PrintNumber { number: arg1 }
+            PrintDriverMessage::Number { number: arg1 }
         ),
         SyscallNumber::PrintStr => {
             let ptr = arg1 as *const u8;
@@ -44,13 +45,13 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
             };
 
             PRINT_DRIVER_QUEUE.enqueue(
-                PrintDriverMessage::PrintString {
+                PrintDriverMessage::String {
                     string: String::from(string),
                 }
             )
         }
         SyscallNumber::WriteScull => SCULL_DRIVER_QUEUE.enqueue(
-            ScullDriverMessage::WriteScull {
+            ScullDriverMessage::Write {
                 user_src: arg1,
                 scull_dst: arg2,
                 count: arg3,
@@ -58,7 +59,7 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
             }
         ),
         SyscallNumber::ReadScull => SCULL_DRIVER_QUEUE.enqueue(
-            ScullDriverMessage::ReadScull {
+            ScullDriverMessage::Read {
                 user_dst: arg1,
                 scull_src: arg2,
                 count: arg3,
