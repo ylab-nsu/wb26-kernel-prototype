@@ -20,9 +20,8 @@ pub enum ScullDriverMessage {
 }
 
 static SCULL_DRIVER_QUEUE_STUB: MessageNode<ScullDriverMessage> = MessageNode::new_stub();
-pub static SCULL_DRIVER_QUEUE: DriverMessageQueue<ScullDriverMessage> = unsafe {
-    DriverMessageQueue::new(&SCULL_DRIVER_QUEUE_STUB)
-};
+pub static SCULL_DRIVER_QUEUE: DriverMessageQueue<ScullDriverMessage> =
+    unsafe { DriverMessageQueue::new(&SCULL_DRIVER_QUEUE_STUB) };
 
 static mut SCULL_AREA: [u8; 1024] = [0; _];
 
@@ -63,7 +62,7 @@ pub async fn driver_scull() {
                 } else {
                     info!("ReadScull is skipped because address space for result is dead");
                 }
-            }
+            },
         }
     }
 }

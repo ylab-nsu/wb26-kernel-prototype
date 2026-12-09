@@ -7,6 +7,7 @@ use crate::threading::{process::Process, thread::with_current};
 pub enum PrintDriverMessage {
     Number {
         number: usize,
+        process: Arc<Process>,
     },
     String {
         user_addr: usize,
@@ -16,15 +17,16 @@ pub enum PrintDriverMessage {
 }
 
 static PRINT_DRIVER_QUEUE_STUB: MessageNode<PrintDriverMessage> = MessageNode::new_stub();
-pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> = unsafe {
-    DriverMessageQueue::new(&PRINT_DRIVER_QUEUE_STUB)
-};
+pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> =
+    unsafe { DriverMessageQueue::new(&PRINT_DRIVER_QUEUE_STUB) };
 
 pub async fn driver_print() {
     loop {
         let message = PRINT_DRIVER_QUEUE.dequeue().await;
         match message {
-            PrintDriverMessage::Number { number } => info!("PrintNumber: {}", number),
+            PrintDriverMessage::Number { number, process } => {
+                print!("[{}] {}\n", process.id, number)
+            }
             PrintDriverMessage::String {
                 user_addr,
                 len,
@@ -33,12 +35,9 @@ pub async fn driver_print() {
                 process.address_space.switch();
                 let ptr = user_addr/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
                 let s = core::slice::from_raw_parts(ptr, len);
-                info!("PrintString");
-                print!("`");
-                print!("{}", core::str::from_utf8_unchecked(s));
-                println!("`");
+                print!("[{}] {}\n", process.id, core::str::from_utf8_unchecked(s));
                 with_current(|current| current.process.as_ref().unwrap().address_space.switch());
-            }
+            },
         }
     }
 }

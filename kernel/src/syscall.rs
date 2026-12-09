@@ -15,7 +15,10 @@ fn copy_current_process_weak() -> Weak<Process> {
 
 pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usize, _arg4: usize) {
     match syscall_number {
-        1 => PRINT_DRIVER_QUEUE.enqueue(PrintDriverMessage::Number { number: arg1 }),
+        1 => PRINT_DRIVER_QUEUE.enqueue(PrintDriverMessage::Number {
+            number: arg1,
+            process: copy_current_process(),
+        }),
         2 => PRINT_DRIVER_QUEUE.enqueue(PrintDriverMessage::String {
             user_addr: arg1,
             len: arg2,
