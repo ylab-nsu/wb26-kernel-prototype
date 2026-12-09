@@ -20,9 +20,8 @@ pub enum ScullDriverMessage {
 }
 
 static SCULL_DRIVER_QUEUE_STUB: MessageNode<ScullDriverMessage> = MessageNode::new_stub();
-pub static SCULL_DRIVER_QUEUE: DriverMessageQueue<ScullDriverMessage> = unsafe {
-    DriverMessageQueue::new(&SCULL_DRIVER_QUEUE_STUB)
-};
+pub static SCULL_DRIVER_QUEUE: DriverMessageQueue<ScullDriverMessage> =
+    unsafe { DriverMessageQueue::new(&SCULL_DRIVER_QUEUE_STUB) };
 
 static mut SCULL_AREA: [u8; 1024] = [0; _];
 

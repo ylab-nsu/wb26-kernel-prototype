@@ -2,7 +2,6 @@ use alloc::boxed::Box;
 use cordyceps::{mpsc_queue::Links, Linked, MpscQueue};
 use core::ptr::NonNull;
 
-use crate::arch::{traits::TargetPlatform, Platform};
 use crate::event_flag::{Async, EventFlag};
 
 pub(super) struct MessageNode<T> {
@@ -53,13 +52,13 @@ impl<T> DriverMessageQueue<T> {
             links: Links::new(),
             message: Some(message),
         });
-        Platform::interrupt_free(|| self.queue.enqueue(node));
+        self.queue.enqueue(node);
         self.ready.notify();
     }
 
     pub(super) async fn dequeue(&self) -> T {
         loop {
-            if let Some(node) = Platform::interrupt_free(|| self.queue.dequeue()) {
+            if let Some(node) = self.queue.dequeue() {
                 return node.message.expect("the queue never returns None");
             }
             self.ready.notified().await;
