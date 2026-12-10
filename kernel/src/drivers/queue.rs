@@ -18,6 +18,12 @@ impl<T> MessageNode<T> {
     }
 }
 
+impl<T> Default for MessageNode<T> {
+    fn default() -> Self {
+        Self::new_stub()
+    }
+}
+
 unsafe impl<T> Linked<Links<Self>> for MessageNode<T> {
     type Handle = Box<Self>;
 
@@ -40,7 +46,14 @@ pub struct DriverMessageQueue<T> {
 }
 
 impl<T> DriverMessageQueue<T> {
-    pub(super) const unsafe fn new(stub: &'static MessageNode<T>) -> Self {
+    pub(super) fn new() -> Self {
+        Self {
+            queue: MpscQueue::new(),
+            ready: EventFlag::new_async(),
+        }
+    }
+
+    pub(super) const unsafe fn new_with_static_stub(stub: &'static MessageNode<T>) -> Self {
         Self {
             queue: unsafe { MpscQueue::new_with_static_stub(stub) },
             ready: EventFlag::new_async(),
@@ -66,11 +79,11 @@ impl<T> DriverMessageQueue<T> {
     }
 }
 
-macro_rules! driver_msg_queue {
+macro_rules! static_driver_msg_queue {
     ($type:ty) => {{
         static STUB: MessageNode<$type> = MessageNode::new_stub();
-        unsafe { DriverMessageQueue::new(&STUB) }
+        unsafe { DriverMessageQueue::new_with_static_stub(&STUB) }
     }};
 }
 
-pub(super) use driver_msg_queue;
+pub(super) use static_driver_msg_queue;

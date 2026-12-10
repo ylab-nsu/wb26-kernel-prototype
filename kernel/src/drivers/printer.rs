@@ -1,5 +1,5 @@
 use alloc::string::String;
-use super::queue::{driver_msg_queue, DriverMessageQueue, MessageNode};
+use super::queue::{static_driver_msg_queue, DriverMessageQueue, MessageNode};
 
 pub enum PrintDriverMessage {
     Number { number: usize },
@@ -7,7 +7,7 @@ pub enum PrintDriverMessage {
 }
 
 pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> =
-    driver_msg_queue!(PrintDriverMessage);
+    static_driver_msg_queue!(PrintDriverMessage);
 
 pub async fn driver_print() {
     loop {
