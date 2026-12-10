@@ -1,6 +1,6 @@
 use alloc::sync::Arc;
 
-use super::queue::{DriverMessageQueue, MessageNode};
+use super::queue::{driver_msg_queue, DriverMessageQueue, MessageNode};
 use crate::arch::traits::TargetAddressSpace;
 use crate::threading::{process::Process, thread::with_current};
 
@@ -16,9 +16,8 @@ pub enum PrintDriverMessage {
     },
 }
 
-static PRINT_DRIVER_QUEUE_STUB: MessageNode<PrintDriverMessage> = MessageNode::new_stub();
 pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> =
-    unsafe { DriverMessageQueue::new(&PRINT_DRIVER_QUEUE_STUB) };
+    driver_msg_queue!(PrintDriverMessage);
 
 pub async fn driver_print() {
     loop {
