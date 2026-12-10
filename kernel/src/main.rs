@@ -18,8 +18,8 @@ mod exception;
 pub mod threading;
 pub mod time;
 pub mod timer_queue;
+pub mod interrupt;
 pub mod vm;
-pub mod services;
 
 use alloc::{
     sync::Arc,
@@ -34,7 +34,7 @@ use crate::arch::{
 };
 use crate::boot::BootContext;
 use crate::threading::init::setup_threads;
-use crate::services::interrupt::{
+use crate::interrupt::{
     TrapHandler,
     InterruptService,
 };
