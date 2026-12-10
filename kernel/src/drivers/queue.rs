@@ -65,3 +65,12 @@ impl<T> DriverMessageQueue<T> {
         }
     }
 }
+
+macro_rules! driver_msg_queue {
+    ($type:ty) => {{
+        static STUB: MessageNode<$type> = MessageNode::new_stub();
+        unsafe { DriverMessageQueue::new(&STUB) }
+    }};
+}
+
+pub(super) use driver_msg_queue;

@@ -1,14 +1,13 @@
-use super::queue::{DriverMessageQueue, MessageNode};
 use alloc::string::String;
+use super::queue::{driver_msg_queue, DriverMessageQueue, MessageNode};
 
 pub enum PrintDriverMessage {
     Number { number: usize },
     String { string: String },
 }
 
-static PRINT_DRIVER_QUEUE_STUB: MessageNode<PrintDriverMessage> = MessageNode::new_stub();
 pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> =
-    unsafe { DriverMessageQueue::new(&PRINT_DRIVER_QUEUE_STUB) };
+    driver_msg_queue!(PrintDriverMessage);
 
 pub async fn driver_print() {
     loop {
