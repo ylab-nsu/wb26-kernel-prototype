@@ -1,6 +1,6 @@
 use alloc::sync::{Arc, Weak};
 
-use super::queue::{driver_msg_queue, DriverMessageQueue, MessageNode};
+use super::queue::{static_driver_msg_queue, DriverMessageQueue, MessageNode};
 use crate::arch::traits::TargetAddressSpace;
 use crate::threading::{process::Process, thread::with_current};
 
@@ -20,7 +20,7 @@ pub enum ScullDriverMessage {
 }
 
 pub static SCULL_DRIVER_QUEUE: DriverMessageQueue<ScullDriverMessage> =
-    driver_msg_queue!(ScullDriverMessage);
+    static_driver_msg_queue!(ScullDriverMessage);
 
 static mut SCULL_AREA: [u8; 1024] = [0; _];
 
