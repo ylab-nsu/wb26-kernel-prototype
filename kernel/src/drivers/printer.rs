@@ -1,6 +1,6 @@
 use alloc::sync::Arc;
 
-use super::queue::{driver_msg_queue, DriverMessageQueue, MessageNode};
+use super::queue::{static_driver_msg_queue, DriverMessageQueue, MessageNode};
 use crate::arch::traits::TargetAddressSpace;
 use crate::threading::{process::Process, thread::with_current};
 
@@ -17,7 +17,7 @@ pub enum PrintDriverMessage {
 }
 
 pub static PRINT_DRIVER_QUEUE: DriverMessageQueue<PrintDriverMessage> =
-    driver_msg_queue!(PrintDriverMessage);
+    static_driver_msg_queue!(PrintDriverMessage);
 
 pub async fn driver_print() {
     loop {
