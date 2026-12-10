@@ -1,6 +1,23 @@
-use crate::arch::traits::TargetTrapFrame;
 use crate::arch::TrapFrame;
-use crate::syscall::handle_syscall;
+use crate::{
+    arch::{
+        traits::{TargetTrapFrame, TargetInterruptController, TargetPlatform},
+        threading::trap::{
+            TrapCause, GlobalTrapHandlerRegistrationError,
+            ExceptionKind, GlobalTrapHandler, SysCallContext,
+        },
+        riscv::platform::RiscvPlatform,
+    }
+};
+use spin::{
+    once::Once,
+    mutex::Mutex,
+    relax::Spin,
+};
+use alloc::{ 
+    boxed::Box,
+    sync::Arc,
+};
 use riscv::interrupt::{Exception, Interrupt, Trap};
 use riscv::register::mtvec::TrapMode;
 use riscv::register::stvec::Stvec;
@@ -99,6 +116,77 @@ impl TargetTrapFrame for RiscvTrapFrame {
     }
 }
 
+static INTERRUPT_CONTROLLER: Once<RiscvInterruptController> = Once::new();
+
+pub struct RiscvInterruptController {
+    global_trap_handler: Mutex<Option<Arc<GlobalTrapHandler>>, Spin>,
+}
+
+pub struct GlobalTrapHandlerGuard<'a> {
+    state: &'a Mutex<Option<Arc<GlobalTrapHandler>>, Spin>,
+}
+
+impl RiscvInterruptController {
+    const fn new() -> Self {
+        RiscvInterruptController {
+            global_trap_handler: Mutex::new(None),
+        }
+    }
+
+    fn handle_trap(&self, cause: TrapCause) -> bool {
+        let maybe_arc_handler = RiscvPlatform::interrupt_free(|| {
+            (*self.global_trap_handler.lock()).clone()
+        });
+
+        if let Some(arc_handler) = maybe_arc_handler {
+            (*arc_handler)(cause)
+        }
+        else {
+            false
+        }
+    }
+
+    pub fn take() -> Option<&'static Self> {
+        let mut controller = Some(RiscvInterruptController::new());
+        let res = INTERRUPT_CONTROLLER.call_once(|| controller.take().unwrap());
+
+        match controller {
+            Some(_) => None,
+            None => Some(res),
+        }
+    }
+}
+
+impl TargetInterruptController for RiscvInterruptController {
+    type GlobalTrapHandlerGuard<'a> = GlobalTrapHandlerGuard<'a>
+        where Self: 'a;
+
+
+    fn register_global_trap_handler(&self, handler: Box<GlobalTrapHandler>) -> Result<GlobalTrapHandlerGuard<'_>, GlobalTrapHandlerRegistrationError> 
+    {
+        return RiscvPlatform::interrupt_free(|| {
+            let mut guard = self.global_trap_handler.lock();
+            match *guard {
+                None => {
+                    *guard = Some(Arc::from(handler));
+                    Ok(GlobalTrapHandlerGuard { state: &self.global_trap_handler })
+                },
+                Some(_) => { 
+                    Err(GlobalTrapHandlerRegistrationError::AlreadyOccupied)
+                },
+            }
+        });
+    }
+}
+
+impl Drop for GlobalTrapHandlerGuard<'_> {
+    fn drop(&mut self) {
+        RiscvPlatform::interrupt_free(|| {
+            *self.state.lock() = None;
+        });
+    }
+}
+
 pub fn setup_trap() {
     extern "C" {
         fn _start_trap();
@@ -140,31 +228,39 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
 
     info!("Trap cause: {x:?}");
 
-    let mut need_reschedule = false;
-
-    match x {
-        Trap::Interrupt(Interrupt::SupervisorTimer) => {
-            need_reschedule = crate::TIMER_QUEUE.handle_timers();
+    if let Some(controller) = INTERRUPT_CONTROLLER.get() {
+        match x {
+            Trap::Interrupt(Interrupt::SupervisorTimer) => {
+                controller.handle_trap(TrapCause::Timer)
+            },
+            Trap::Interrupt(Interrupt::SupervisorExternal) => {
+                // Sending some fixed interrupt vector for now
+                // TODO: Read an actual interrupt vector from PLIC
+                controller.handle_trap(TrapCause::ExternalInterrupt(0))
+            },
+            Trap::Exception(Exception::UserEnvCall) => {
+                // println!("Received non-SBI UserEnvCall");
+                let ret = controller.handle_trap(TrapCause::SysCall(SysCallContext {
+                        syscall_number: frame.a7,
+                        arg1: frame.a0, 
+                        arg2: frame.a1, 
+                        arg3: frame.a2, 
+                        arg4: frame.a3,
+                }));
+                frame.pc += 4;
+                ret
+            },
+            Trap::Exception(Exception::InstructionFault) => {
+                let epc = riscv::register::sepc::read();
+                controller.handle_trap(TrapCause::Exception(ExceptionKind::InstructionFault{ address: epc }))
+            },
+            Trap::Interrupt(cause) => {
+                println!("interrupt:{cause:?}");
+                false
+            },
+            Trap::Exception(_) => {
+                controller.handle_trap(TrapCause::Exception(ExceptionKind::Unknown))
+            },
         }
-
-        Trap::Exception(Exception::UserEnvCall) => {
-            // println!("Received non-SBI UserEnvCall");
-            handle_syscall(frame.a7, frame.a0, frame.a1, frame.a2, frame.a3);
-            frame.pc += 4;
-        }
-
-        Trap::Exception(Exception::InstructionFault) => {
-            sbi::timer::set_timer(u64::MAX).expect("Can't set timer");
-            let epc = riscv::register::sepc::read();
-            panic!("InstructionFault {epc:x} {}", frame.pc);
-        }
-
-        Trap::Interrupt(cause) => {
-            println!("interrupt:{cause:?}");
-        }
-        Trap::Exception(cause) => {
-            println!("exception:{cause:?}");
-        }
-    }
-    need_reschedule
+    } else { false }
 }
