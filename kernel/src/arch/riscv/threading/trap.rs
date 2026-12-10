@@ -249,6 +249,11 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
             Trap::Interrupt(Interrupt::SupervisorTimer) => {
                 controller.handle_trap(TrapCause::Timer)
             },
+            Trap::Interrupt(Interrupt::SupervisorExternal) => {
+                // Sending some fixed interrupt vector for now
+                // TODO: Read an actual interrupt vector from PLIC
+                controller.handle_trap(TrapCause::ExternalInterrupt(0))
+            },
             Trap::Exception(Exception::UserEnvCall) => {
                 // println!("Received non-SBI UserEnvCall");
                 let ret = controller.handle_trap(TrapCause::SysCall(SysCallContext {
@@ -269,8 +274,8 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
                 println!("interrupt:{cause:?}");
                 false
             },
-            Trap::Exception(cause) => {
-                println!("exception:{cause:?}");
+            Trap::Exception(_) => {
+                controller.handle_trap(TrapCause::Exception(ExceptionKind::Unknown));
                 false
             },
         }
