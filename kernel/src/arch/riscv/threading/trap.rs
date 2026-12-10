@@ -134,16 +134,9 @@ impl RiscvInterruptController {
     }
 
     fn handle_trap(&self, cause: TrapCause) -> bool {
-        let interrupt_state = RiscvPlatform::interrupts_enabled();
-        RiscvPlatform::disable_interrupts();
-
-        let maybe_arc_handler = {
+        let maybe_arc_handler = RiscvPlatform::interrupt_free(|| {
             (*self.global_trap_handler.lock()).clone()
-        };
-
-        unsafe {
-            RiscvPlatform::set_interrupts_enabled(interrupt_state);
-        }
+        });
 
         if let Some(arc_handler) = maybe_arc_handler {
             (*arc_handler)(cause)
@@ -171,10 +164,7 @@ impl TargetInterruptController for RiscvInterruptController {
 
     fn register_global_trap_handler(&self, handler: Box<GlobalTrapHandler>) -> Result<GlobalTrapHandlerGuard<'_>, GlobalTrapHandlerRegistrationError> 
     {
-        let interrupt_state = RiscvPlatform::interrupts_enabled();
-        RiscvPlatform::disable_interrupts();
-
-        let res = {
+        return RiscvPlatform::interrupt_free(|| {
             let mut guard = self.global_trap_handler.lock();
             match *guard {
                 None => {
@@ -185,13 +175,7 @@ impl TargetInterruptController for RiscvInterruptController {
                     Err(GlobalTrapHandlerRegistrationError::AlreadyOccupied)
                 },
             }
-        };
-
-        unsafe {
-            RiscvPlatform::set_interrupts_enabled(interrupt_state);
-        }
-
-        return res;
+        });
     }
 }
 
