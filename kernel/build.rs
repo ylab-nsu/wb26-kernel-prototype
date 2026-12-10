@@ -2,13 +2,16 @@ use llvm_tools::LlvmTools;
 use std::env;
 use std::path::PathBuf;
 use std::process::Command;
+use std::fs::File;
 
 const USER_PACKAGE: &str = "user-programs";
 
 fn main() {
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let workspace_root = manifest_dir.parent().unwrap();
     let target = env::var("TARGET").unwrap();
+    let initramfs_path = out_dir.join("initramfs.tar");
 
     let llvm_tools = LlvmTools::new().expect("failed to find llvm-tools");
     let objcopy = llvm_tools
@@ -64,6 +67,18 @@ fn main() {
     if status.is_err() || !status.unwrap().success() {
         panic!("Failed rename symbols");
     }
+
+    let initramfs_files = [(workspace_root.join("README.md"), "/etc/README.md")];
+
+    let initramfs_file = File::create(&initramfs_path).unwrap();
+    let mut initramfs_builder = tar::Builder::new(initramfs_file);
+    initramfs_builder.preserve_absolute(true);
+
+    for (path, tar_path) in initramfs_files {
+        initramfs_builder.append_path_with_name(&path, tar_path).unwrap();
+        println!("cargo:rerun-if-changed={}", path.to_str().unwrap());
+    }
+    initramfs_builder.finish().unwrap();
 
     println!("cargo:rustc-link-arg={}", user_elf.to_str().unwrap());
     println!("cargo:rerun-if-changed=../{USER_PACKAGE}",);

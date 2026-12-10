@@ -18,6 +18,7 @@ pub mod threading;
 pub mod time;
 pub mod timer_queue;
 pub mod vm;
+pub mod initramfs;
 
 use core::panic::PanicInfo;
 
@@ -27,6 +28,7 @@ use crate::threading::init::setup_threads;
 use crate::threading::process::ProcessBuilder;
 use crate::time::Duration;
 use crate::timer_queue::TimerQueue;
+use crate::initramfs::{ setup_initramfs, get_file_from_initramfs };
 
 pub static TIMER_QUEUE: TimerQueue = TimerQueue::new(arch::time::Alarm::get());
 
@@ -44,6 +46,7 @@ pub fn kernel_main(ctx: BootContext) -> ! {
         .build()
         .unwrap();
 
+    setup_initramfs().unwrap();
     setup_threads(kernel_process);
     setup_reschedule_timer();
 
