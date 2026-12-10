@@ -259,8 +259,7 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
                 false
             },
             Trap::Exception(_) => {
-                controller.handle_trap(TrapCause::Exception(ExceptionKind::Unknown));
-                false
+                controller.handle_trap(TrapCause::Exception(ExceptionKind::Unknown))
             },
         }
     } else { false }
