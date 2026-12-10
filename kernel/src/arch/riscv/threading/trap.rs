@@ -262,10 +262,7 @@ extern "C" fn handle_trap(frame: &mut RiscvTrapFrame) -> bool {
                 ret
             },
             Trap::Exception(Exception::InstructionFault) => {
-                sbi::timer::set_timer(u64::MAX).expect("Can't set timer");
                 let epc = riscv::register::sepc::read();
-                error!("InstructionFault {epc:x} {}", frame.pc);
-
                 controller.handle_trap(TrapCause::Exception(ExceptionKind::InstructionFault{ address: epc }))
             },
             Trap::Interrupt(cause) => {
