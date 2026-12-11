@@ -1,14 +1,11 @@
 #![no_std]
 #![no_main]
 
-#[macro_use]
-extern crate almond_rt;
-
-use almond_rt::syscalls;
+use almond_rt::{ syscalls, entry, println };
 
 // User of SCULL device (Simple Character Utility for Loading Localities)
 
-#[almond_rt::entry]
+#[entry]
 fn main() {
     let mut arr: [u8; 128] = [0; _];
     for i in 0..128 {

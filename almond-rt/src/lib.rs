@@ -4,7 +4,6 @@
 use core::panic::PanicInfo;
 
 mod arch;
-#[macro_use]
 pub mod print;
 
 pub use crate::arch::syscalls;
