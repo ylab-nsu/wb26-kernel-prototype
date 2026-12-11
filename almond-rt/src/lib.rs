@@ -9,19 +9,38 @@ pub mod print;
 pub use crate::arch::syscalls;
 pub use almond_rt_macros::entry;
 
-pub const EXIT_SUCCESS: i32 = 0;
-pub const EXIT_FAILURE: i32 = -1;
+#[repr(transparent)]
+pub struct ExitCode {
+    code: i32,
+}
+
+impl From<i32> for ExitCode {
+    fn from(value: i32) -> ExitCode {
+        ExitCode { code: value }
+    }
+}
+
+impl From<ExitCode> for i32 {
+    fn from(value: ExitCode) -> i32 {
+        return value.code;
+    }
+}
+
+impl ExitCode {
+    pub const SUCCESS: ExitCode = ExitCode { code: 0 };
+    pub const FAILURE: ExitCode = ExitCode { code: -1 };
+}
 
 #[unsafe(export_name = "_start")]
 extern "C" fn _start() -> ! {
     unsafe extern "Rust" {
-        fn main();
+        fn main() -> ExitCode;
     }
-    unsafe { main() }
-    syscalls::exit(EXIT_SUCCESS)
+    let code = unsafe { main() };
+    syscalls::exit(i32::from(code))
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    syscalls::exit(EXIT_FAILURE)
+    syscalls::exit(i32::from(ExitCode::FAILURE))
 }

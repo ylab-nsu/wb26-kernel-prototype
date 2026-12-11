@@ -1,12 +1,12 @@
 #![no_std]
 #![no_main]
 
-use almond_rt::{ syscalls, entry, println };
+use almond_rt::{ syscalls, entry, println, ExitCode };
 
 // User of SCULL device (Simple Character Utility for Loading Localities)
 
 #[entry]
-fn main() {
+fn main() -> ExitCode {
     let mut arr: [u8; 128] = [0; _];
     for i in 0..128 {
         arr[i] = i as u8;
@@ -27,4 +27,6 @@ fn main() {
     println!("scull_user now has right data in the buffer");
     syscalls::print_str(unsafe { core::str::from_utf8_unchecked(&in_buf) });
     syscalls::sched_yield();
+
+    return ExitCode::SUCCESS;
 }

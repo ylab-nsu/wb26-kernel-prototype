@@ -1,10 +1,10 @@
 #![no_std]
 #![no_main]
 
-use almond_rt::{ syscalls, entry, println };
+use almond_rt::{ syscalls, entry, println, ExitCode };
 
 #[entry]
-fn main() {
+fn main() -> ExitCode {
     println!("Hello, world!");
     let mut a = 0i64;
     for _ in 0i64..20000000 {
@@ -13,5 +13,5 @@ fn main() {
     println!("! Result: {}", a);
     syscalls::print_number(a as i32);
 
-    syscalls::exit(10);
+    return ExitCode::from(10);
 }

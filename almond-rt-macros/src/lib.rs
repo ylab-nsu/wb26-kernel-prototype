@@ -2,7 +2,7 @@ use proc_macro::TokenStream;
 use proc_macro2::Span;
 use quote::quote;
 use syn::{
-    ItemFn, ReturnType, parse, parse_macro_input
+    ItemFn, ReturnType, Type, parse, parse_macro_input
 };
 
 trait ItemFnExt {
@@ -19,22 +19,27 @@ impl ItemFnExt for ItemFn {
             && self.sig.variadic.is_none()
             && self.sig.inputs.len() == 0
             && match self.sig.output {
-                ReturnType::Default => true,
-                _ => false,
+                ReturnType::Default => false,
+                ReturnType::Type(_, ref ty) => match &**ty {
+                    Type::Path(_) => true,
+                    _ => false,
+                },
             }
     }
 }
 
 /// Defines the entry point of the program.
 ///
-/// The function must have the following signature: `[unsafe] fn()`.
+/// The function must have the following signature: `[unsafe] fn() -> almond_rt::ExitCode`.
 ///
 /// The entry point must be defined once in the entire application, including all crates.
 ///
 /// ``` no_run
 /// #[almond_rt::entry]
-/// fn main() {
+/// fn main() -> almond_rt::ExitCode {
 ///     almond_rt::syscalls::print_number(1337);
+///
+///     return ExitCode::from(69);
 /// }
 /// ```
 #[proc_macro_attribute]
@@ -44,7 +49,7 @@ pub fn entry(args: TokenStream, input: TokenStream) -> TokenStream {
     if !f.validate_entry_sig() {
         return parse::Error::new(
             f.sig.ident.span(),
-            "The `#[entry]` function must have the signature `[unsafe] fn()`",
+            "The `#[entry]` function must have the signature `[unsafe] fn() -> almond_rt::ExitCode`",
         )
         .to_compile_error()
         .into();
@@ -65,7 +70,7 @@ pub fn entry(args: TokenStream, input: TokenStream) -> TokenStream {
     quote!(
         #[unsafe(export_name = "main")]
         #(#attrs)*
-        #vis #safety extern "Rust" fn #name() {
+        #vis #safety extern "Rust" fn #name() -> ::almond_rt::ExitCode {
             #(#stmts)*
         }
     )
