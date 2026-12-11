@@ -27,9 +27,6 @@ pub trait TargetPlatform {
     // interrupts/excs (hooks)
     // timers
 
-    // todo: remove after switching to a sane memory manager
-    fn get_user_va_offset() -> usize;
-
     /// Set current thread in arch-specific storage for this cpu core.
     ///
     /// Transfer the Arc ownership stored in RunningThreadRaw to that storage.

@@ -3,7 +3,9 @@ members = [
     "almond-rt",
     "almond-rt-macros",
     "kernel",
-    "user-programs",
+    "user-programs/og-process",
+    "user-programs/scull-user",
+    "user-programs/user1",
 ]
 default-members = ["kernel"]
 resolver = "2"

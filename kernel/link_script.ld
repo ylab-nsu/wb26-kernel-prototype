@@ -88,14 +88,7 @@ KERNEL_LMA = 0x83000000;
 KERNEL_VMA = 0xffffffff83000000;
 KERNEL_VA_OFFSET = KERNEL_VMA - KERNEL_LMA;
 
-USER_LMA = 0x85000000;
-USER_VMA = 0x45000000;
-USER_VA_OFFSET = USER_VMA - USER_LMA;
-
 PAGE_SIZE = 4096;
-
-USER_HEAP_PAGES = 1;
-USER_STACK_PAGES = 128;
 
 SECTIONS
 {
@@ -111,105 +104,6 @@ SECTIONS
   }
 
   __kernel_va_offset = KERNEL_VA_OFFSET;
-  __user_va_offset = USER_VA_OFFSET;
-
-
-
-  . = USER_VMA;
-
-  .user.text ALIGN(PAGE_SIZE) : AT(ADDR(.user.text) - USER_VA_OFFSET)
-  {
-    __sutext = .;
-    /* *(.text.abort); */
-    *libuser_programs.a:(.text .text.*);
-
-    . = ALIGN(4);
-    __eutext = .;
-  }
-
-  .user.rodata ALIGN(PAGE_SIZE) : AT(ADDR(.user.rodata) - USER_VA_OFFSET)
-  {
-     . = ALIGN(4);
-    __surodata = .;
-
-    /* *(.srodata .srodata.*); */
-    *libuser_programs.a:(.rodata .rodata.*);
-
-    . = ALIGN(8);
-    /* KEEP(*(.rodata.kernel_layout)); */
-
-    /* 8-byte align the end (VMA) of this section.
-       This is required by LLD to ensure the LMA of the following .data
-       section will have the correct alignment. */
-    . = ALIGN(8);
-    __eurodata = .;
-  }
-
-  .user.data ALIGN(PAGE_SIZE) : AT(ADDR(.user.data) - USER_VA_OFFSET)
-  {
-    . = ALIGN(8);
-    __sudata = .;
-
-    /* Must be called __global_pointer$ for linker relaxations to work. */
-    /* PROVIDE(__global_pointer$ = . + 0x800); */
-    /* *(.sdata .sdata.* .sdata2 .sdata2.*); */
-    *libuser_programs.a:(.data .data.*);
-
-    . = ALIGN(8);
-    __eudata = .;
-  }
-
-
-  /* LMA of .data */
-  /* __suidata = LOADADDR(.data); */
-
-  .user.bss ALIGN(PAGE_SIZE) (NOLOAD) : AT(ADDR(.user.bss) - USER_VA_OFFSET)
-  {
-    . = ALIGN(8);
-    __subss = .;
-
-    *libuser_programs.a:(/* .sbss .sbss.* */ .bss .bss.*);
-    __eubss = .;
-  }
-
-  /* Uninitialized data segment. In contrast with .bss, .uninit is not initialized to zero by
-   * the runtime, and might contain residual data from previous executions or random values
-   * if not explicitly initialized. While .bss and .uninit are different sections, they are
-   * both allocated at REGION_BSS, as their purpose is similar. */
-  .user.uninit ALIGN(PAGE_SIZE) (NOLOAD) : AT(ADDR(.user.uninit) - USER_VA_OFFSET)
-  {
-    . = ALIGN(8);
-    __suuninit = .;
-    *libuser_programs.a:(.uninit);
-    . = ALIGN(8);
-    __euuninit = .;
-  }
-
-  /* fictitious region that represents the memory available for the heap */
-  .user.heap ALIGN(PAGE_SIZE) (NOLOAD) : AT(ADDR(.user.heap) - USER_VA_OFFSET)
-  {
-    __suheap = .;
-    /* . += _heap_size; */
-    . += PAGE_SIZE * USER_HEAP_PAGES;
-    . = ALIGN(4);
-    __euheap = .;
-  }
-
-  /* fictitious region that represents the memory available for the stack */
-  .user.stack ALIGN(PAGE_SIZE) (NOLOAD) : AT(ADDR(.user.stack) - USER_VA_OFFSET)
-  {
-    /* Page for stack protection */
-    . = ALIGN(PAGE_SIZE);
-    . += PAGE_SIZE * 10;
-    __eustack = .;
-    . += PAGE_SIZE * USER_STACK_PAGES;
-    /* . = ABSOLUTE(_stack_start); */
-    __sustack = .;
-  }
-
-
-
-
 
   . = KERNEL_VMA;
 
@@ -219,19 +113,19 @@ SECTIONS
 
     /* Put reset handler first in .text section so it ends up as the entry */
     /* point of the program. */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .init));
+    KEEP(*(.init));
     
     . = ALIGN(4);
     
     /* Probably not needed */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .trap.vector));   /* for _trap_vector (vectored mode only) */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .trap.start));    /* for _start_trap routine */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .trap.start.*));  /* for _start_INTERRUPT_trap routines (vectored mode only) */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .trap.continue)); /* for _continue_trap routine (vectored mode only) */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .trap.rust));     /* for _start_trap_rust Rust function */
-    KEEP(*(EXCLUDE_FILE(*libuser_programs.a) .trap .trap.*));  /* Other .trap symbols at the end */
+    KEEP(*(.trap.vector));   /* for _trap_vector (vectored mode only) */
+    KEEP(*(.trap.start));    /* for _start_trap routine */
+    KEEP(*(.trap.start.*));  /* for _start_INTERRUPT_trap routines (vectored mode only) */
+    KEEP(*(.trap.continue)); /* for _continue_trap routine (vectored mode only) */
+    KEEP(*(.trap.rust));     /* for _start_trap_rust Rust function */
+    KEEP(*(.trap .trap.*));  /* Other .trap symbols at the end */
 
-    /* *(EXCLUDE_FILE(*libuser_programs.a) .text.abort); */
+    /* *(.text.abort); */
     *(.text .text.*);
 
     . = ALIGN(4);
@@ -243,8 +137,8 @@ SECTIONS
      . = ALIGN(4);
     __srodata = .;
 
-    /* *(EXCLUDE_FILE(*libuser_programs.a) .srodata .srodata.*); */
-    *(EXCLUDE_FILE(*libuser_programs.a) .rodata .rodata.*);
+    /* *(.srodata .srodata.*); */
+    *(.rodata .rodata.*);
 
     . = ALIGN(8);
     /* KEEP(*(.rodata.kernel_layout)); */
@@ -263,7 +157,7 @@ SECTIONS
 
     /* Must be called __global_pointer$ for linker relaxations to work. */
     PROVIDE(__global_pointer$ = . + 0x800);
-    /* *(EXCLUDE_FILE(*libuser_programs.a) .sdata .sdata.* .sdata2 .sdata2.*); */
+    /* *(.sdata .sdata.* .sdata2 .sdata2.*); */
     *(.data .data.*);
 
     . = ALIGN(8);
@@ -279,7 +173,7 @@ SECTIONS
     . = ALIGN(8);
     __sbss = .;
 
-    *(EXCLUDE_FILE(*libuser_programs.a) /* .sbss .sbss.* */ .bss .bss.*);
+    *(/* .sbss .sbss.* */ .bss .bss.*);
     __ebss = .;
   }
 
@@ -291,7 +185,7 @@ SECTIONS
   {
     . = ALIGN(8);
     __suninit = .;
-    *(EXCLUDE_FILE(*libuser_programs.a) .uninit);
+    *(.uninit);
     . = ALIGN(8);
     __euninit = .;
   }
