@@ -1,5 +1,4 @@
 
-_start = crt0;
 ENTRY(_start);
 
 SECTIONS

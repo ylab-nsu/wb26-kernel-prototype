@@ -12,8 +12,8 @@ pub use almond_rt_macros::entry;
 pub const EXIT_SUCCESS: i32 = 0;
 pub const EXIT_FAILURE: i32 = -1;
 
-#[unsafe(export_name = "crt0")]
-pub extern "C" fn crt0() -> ! {
+#[unsafe(export_name = "_start")]
+extern "C" fn _start() -> ! {
     unsafe extern "Rust" {
         fn main();
     }
