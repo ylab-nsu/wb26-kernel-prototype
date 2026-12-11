@@ -14,24 +14,66 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use derive_setters::Setters;
+use kernel_stack::KernelStackRef;
 use pinned_init::{cast_init, init, InPlaceInit, Init};
 use sync_unsafe_cell::SyncUnsafeCell;
 
+mod kernel_stack {
+    use core::{
+        ptr::NonNull,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    const KERNEL_STACK_SIZE: usize = 4096 * 16;
+    const KERNEL_STACK_COUNT: usize = (4096 * 512) / KERNEL_STACK_SIZE;
+
+    #[repr(C, align(4096))]
+    struct KernelStack([u8; KERNEL_STACK_SIZE]);
+
+    extern "C" {
+        #[link_name = "__s_temp_kernel_stacks"]
+        static mut KERNEL_STACKS: [KernelStack; KERNEL_STACK_COUNT];
+    }
+
+    static KERNEL_STACKS_USED: [AtomicBool; KERNEL_STACK_COUNT] =
+        [const { AtomicBool::new(false) }; KERNEL_STACK_COUNT];
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct KernelStackRef(usize);
+
+    impl KernelStackRef {
+        pub fn top(&self) -> NonNull<u8> {
+            unsafe {
+                let base = (&raw mut KERNEL_STACKS).cast::<KernelStack>();
+                let end = base.add(self.0 + 1).cast::<u8>();
+                NonNull::new_unchecked(end)
+            }
+        }
+    }
+
+    impl Drop for KernelStackRef {
+        fn drop(&mut self) {
+            KERNEL_STACKS_USED[self.0].store(false, Ordering::Release);
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct NoStacks;
+
+    pub fn allocate() -> Result<KernelStackRef, NoStacks> {
+        // TODO: add a better kernel stack allocator
+        for index in 0..KERNEL_STACK_COUNT {
+            let state = &KERNEL_STACKS_USED[index];
+            if !state.swap(true, Ordering::Acquire) {
+                return Ok(KernelStackRef(index));
+            }
+        }
+        Err(NoStacks)
+    }
+}
+
 pub static CURRENT_THREAD_SET: SyncUnsafeCell<AtomicBool> =
     SyncUnsafeCell::new(AtomicBool::new(false));
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct Page(pub [usize; 512]);
-
-extern "C" {
-    #[link_name = "__s_temp_kernel_stacks"]
-    static mut KERNEL_STACKS: [Page; 512];
-}
-
-extern "C" {
-    fn _initial_return_trap() -> !;
-}
 
 #[deny(dead_code)]
 #[derive(Default, Setters)]
@@ -45,19 +87,10 @@ pub struct ThreadBuilder {
     initial_arg2: usize,
     initial_arg3: usize,
     #[setters(strip_option)]
-    kernel_stack: Option<NonNull<u8>>,
-    #[setters(strip_option)]
-    id: Option<usize>,
-    #[setters(strip_option)]
     process: Option<Arc<Process>>,
     not_valid: bool,
     #[setters(strip_option)]
     priority: Option<SchedulerPriority>,
-}
-
-pub fn pseudo_allocate_kernel_stack(id: usize) -> NonNull<u8> {
-    // TODO: add a better kernel stack allocator
-    NonNull::from(unsafe { &mut KERNEL_STACKS[(id + 1) * 16] }).cast()
 }
 
 impl ThreadBuilder {
@@ -69,22 +102,19 @@ impl ThreadBuilder {
             initial_arg1,
             initial_arg2,
             initial_arg3,
-            kernel_stack,
-            id,
             process,
             not_valid,
             priority,
         } = self;
 
-        let id = id.expect("id must be set for a thread");
-        let kernel_stack = kernel_stack
-            .expect("kernel_stack must be set for a thread")
-            .as_ptr();
-        // TODO: make sure stack pointer is aligned by 16 bytes for riscv
+        let id = THREAD_COUNT.fetch_add(1, Ordering::Relaxed);
+
         let priority = priority.expect("priority must be set for a thread");
 
+        let kernel_stack = kernel_stack::allocate().expect("no kernel stacks available");
+        let kernel_stack_top = kernel_stack.top().as_ptr();
         let trap_alignment: usize = align_of::<TrapFrame>();
-        let trap_frame = kernel_stack.wrapping_byte_sub(size_of::<TrapFrame>());
+        let trap_frame = kernel_stack_top.wrapping_byte_sub(size_of::<TrapFrame>());
         let offset = trap_frame.align_offset(trap_alignment);
         let trap_frame = trap_frame.wrapping_byte_sub((trap_alignment - offset) % trap_alignment);
         let trap_frame = trap_frame as *mut TrapFrame;
@@ -126,14 +156,20 @@ impl ThreadBuilder {
             );
         }
 
-        ThreadRef(
+        extern "C" {
+            fn _initial_return_trap() -> !;
+        }
+
+        let proc_ref = process.clone();
+        let thread = ThreadRef(
             Arc::init(init!(Thread {
                 id,
                 context <- unsafe_cell_init(
                     Context::init(_initial_return_trap as *const () as usize, trap_frame.addr())
                 ),
-                process,
+                process: proc_ref,
                 state: AtomicThreadState::from_valid(!not_valid),
+                kernel_stack: Some(kernel_stack),
                 claimed_lock: AtomicUsize::new(usize::MAX),
                 used_lock: AtomicBool::new(false),
                 is_enqueued: AtomicBool::new(false),
@@ -141,7 +177,14 @@ impl ThreadBuilder {
                 priority,
             }))
             .expect("out of memory while creating a thread"), // Will not work on stable Rust
-        )
+        );
+
+        if let Some(process) = process {
+            process.add_thread(thread.clone())
+                .expect("Could not add thread to process");
+        }
+
+        thread
     }
 }
 
@@ -152,12 +195,14 @@ pub struct Thread {
     pub id: usize,
     pub process: Option<Arc<Process>>,
     state: AtomicThreadState,
+    kernel_stack: Option<KernelStackRef>,
     claimed_lock: AtomicUsize,
     used_lock: AtomicBool,
     pub is_enqueued: AtomicBool,
     links: Links<Thread>,
     pub priority: SchedulerPriority,
 }
+
 const _: () = assert!(offset_of!(Thread, context) == 0);
 unsafe impl Sync for Thread {}
 unsafe impl Send for Thread {}
@@ -186,6 +231,7 @@ impl Thread {
             context: UnsafeCell::new(Context::NEW_STUB),
             process: None,
             state: AtomicThreadState::new(ThreadState::Dead),
+            kernel_stack: None,
             claimed_lock: AtomicUsize::new(usize::MAX),
             used_lock: AtomicBool::new(false),
             is_enqueued: AtomicBool::new(false),
@@ -328,12 +374,7 @@ const _: () = {
     assert!(align_of::<Arc<Thread>>() == align_of::<Arc<CurrentThread>>());
 };
 
-pub struct ThreadsIndexes {
-    pub driver_task: usize,
-    pub user_start: usize,
-}
-
-pub static THREADS_COUNT: AtomicUsize = AtomicUsize::new(0);
+static THREAD_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /**
 Thread wrappers

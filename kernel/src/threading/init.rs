@@ -9,23 +9,17 @@ use crate::executor::executor;
 use crate::threading::process::Process;
 use crate::threading::process::ProcessBuilder;
 use crate::threading::scheduler::{schedule_thread, SchedulerPriority};
-use crate::threading::thread::{
-    pseudo_allocate_kernel_stack, ThreadBuilder, ThreadRef, CURRENT_THREAD_SET, THREADS_COUNT,
-};
+use crate::threading::thread::{ThreadBuilder, ThreadRef, CURRENT_THREAD_SET};
 use crate::vm::{MappingFlags, MappingPermissions};
 use alloc::sync::Arc;
 use core::arch::global_asm;
-use core::num::NonZeroUsize;
+use core::num::NonZero;
 use core::sync::atomic::Ordering;
 
 pub unsafe fn create_initial_invalid_thread() {
-    let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
-    let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
     let thread = ThreadBuilder::default()
-        .id(id)
         .not_valid(true)
         .initial_pc(1.try_into().unwrap())
-        .kernel_stack(kernel_stack_bottom)
         .priority(SchedulerPriority::P_LOWEST)
         .build();
     let thread = thread.try_claim().unwrap();
@@ -33,56 +27,6 @@ pub unsafe fn create_initial_invalid_thread() {
     unsafe {
         Platform::set_current_thread_raw(thread.into_raw());
         (&*CURRENT_THREAD_SET.get()).store(true, Ordering::Relaxed)
-    }
-}
-
-pub trait ProcessExt {
-    fn spawn_user(
-        &self,
-        f: extern "C" fn() -> !,
-        user_sp: NonZeroUsize,
-        user_main: usize,
-        priority: SchedulerPriority,
-    ) -> ThreadRef;
-
-    fn spawn_kernel(&self, f: extern "C" fn() -> !, priority: SchedulerPriority) -> ThreadRef;
-}
-
-impl ProcessExt for Arc<Process> {
-    fn spawn_user(
-        &self,
-        f: extern "C" fn() -> !,
-        user_sp: NonZeroUsize,
-        user_main: usize,
-        priority: SchedulerPriority,
-    ) -> ThreadRef {
-        let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
-        let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
-        let thread = ThreadBuilder::default()
-            .id(id)
-            .process(self.clone())
-            .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
-            .initial_user_sp(user_sp)
-            .initial_arg0(user_main)
-            .kernel_stack(kernel_stack_bottom)
-            .priority(priority)
-            .build();
-        self.add_thread(thread.clone()).unwrap();
-        thread
-    }
-
-    fn spawn_kernel(&self, f: extern "C" fn() -> !, priority: SchedulerPriority) -> ThreadRef {
-        let id = THREADS_COUNT.fetch_add(1, Ordering::AcqRel);
-        let kernel_stack_bottom = pseudo_allocate_kernel_stack(id);
-        let thread = ThreadBuilder::default()
-            .id(id)
-            .process(self.clone())
-            .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
-            .kernel_stack(kernel_stack_bottom)
-            .priority(priority)
-            .build();
-        self.add_thread(thread.clone()).unwrap();
-        thread
     }
 }
 
@@ -127,7 +71,7 @@ pub fn spawn_user_program_hardcoded_stack(prog: UserProgram) -> ThreadRef {
         NEXT_USER_STACK = stack_end;
     }
     prog.process.spawn_user(
-        unsafe { crt0 },
+        unsafe { NonZero::new_unchecked(crt0 as usize) },
         stack_end.try_into().unwrap(),
         prog.entry,
         prog.priority,
@@ -166,7 +110,6 @@ pub fn setup_threads(kernel_process: Arc<Process>) {
     );
 
     let user_process = ProcessBuilder::default()
-        .id(1)
         .address_space(user_as)
         .build()
         .unwrap();

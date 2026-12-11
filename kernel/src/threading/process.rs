@@ -1,3 +1,8 @@
+use core::{
+    num::NonZeroUsize,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
 use alloc::{sync::Arc, vec::Vec};
 use derive_setters::Setters;
 
@@ -5,16 +10,16 @@ use crate::{
     arch::AddressSpace,
     sync::Mutex,
     threading::{
-        scheduler::reschedule,
-        thread::{ThreadRef, ThreadWeak},
+        scheduler::{reschedule, SchedulerPriority},
+        thread::{ThreadBuilder, ThreadRef, ThreadWeak},
     },
 };
+
+static PROCESS_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 #[deny(dead_code)]
 #[derive(Default, Setters)]
 pub struct ProcessBuilder {
-    #[setters(strip_option)]
-    id: Option<usize>,
     #[setters(strip_option)]
     address_space: Option<AddressSpace>,
     is_kernel: bool,
@@ -22,13 +27,12 @@ pub struct ProcessBuilder {
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum ProcessBuildError {
-    NoProcessId,
     NoAddressSpace,
 }
 
 impl ProcessBuilder {
     pub fn build(self) -> Result<Arc<Process>, ProcessBuildError> {
-        let id = self.id.ok_or(ProcessBuildError::NoProcessId)?;
+        let id = PROCESS_COUNT.fetch_add(1, Ordering::Relaxed);
         let address_space = self
             .address_space
             .ok_or(ProcessBuildError::NoAddressSpace)?;
@@ -114,6 +118,36 @@ impl Process {
         inner.threads.push(thread.downgrade());
 
         Ok(())
+    }
+
+    pub fn spawn_user(
+        self: &Arc<Self>,
+        user_pc: NonZeroUsize,
+        user_sp: NonZeroUsize,
+        user_arg0: usize,
+        priority: SchedulerPriority,
+    ) -> ThreadRef {
+        let thread = ThreadBuilder::default()
+            .process(self.clone())
+            .initial_pc(user_pc)
+            .initial_user_sp(user_sp)
+            .initial_arg0(user_arg0)
+            .priority(priority)
+            .build();
+        thread
+    }
+
+    pub fn spawn_kernel(
+        self: &Arc<Self>,
+        f: extern "C" fn() -> !,
+        priority: SchedulerPriority,
+    ) -> ThreadRef {
+        let thread = ThreadBuilder::default()
+            .process(self.clone())
+            .initial_pc(unsafe { NonZeroUsize::new_unchecked(f as usize) })
+            .priority(priority)
+            .build();
+        thread
     }
 }
 

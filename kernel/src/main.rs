@@ -39,7 +39,6 @@ pub fn kernel_main(ctx: BootContext) -> ! {
 
     let BootContext { address_space } = ctx;
     let kernel_process = ProcessBuilder::default()
-        .id(0)
         .address_space(address_space)
         .is_kernel(true)
         .build()

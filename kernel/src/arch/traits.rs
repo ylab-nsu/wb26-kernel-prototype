@@ -73,8 +73,14 @@ pub trait TargetAddressSpace {
 
     fn map_shared(&self, src: &impl TargetMapping, dest_vaddr: VirtualAddress) -> Mapping;
 
-    unsafe fn switch(&self);
+    unsafe fn switch_guarded(&self) -> impl TargetAddressSpaceGuard;
+
+    unsafe fn switch(&self) {
+        core::mem::forget(unsafe { self.switch_guarded() });
+    }
 }
+
+pub trait TargetAddressSpaceGuard {}
 
 pub trait TargetMapping {
     fn virt_addr(&self) -> VirtualAddress;
@@ -109,6 +115,14 @@ pub trait TargetAddress:
     fn byte_offset(self, count: isize) -> Self;
     fn byte_offset_from(&self, origin: Self) -> isize;
     fn byte_offset_from_unsigned(self, origin: Self) -> usize;
+}
+
+pub trait TargetVirtualAddress: TargetAddress {
+    /// Rounds the address down to the nearest [TargetMapping] start address.
+    fn round_down_to_mapping(self) -> Self;
+
+    /// Rounds the address up to the nearest [TargetMapping] end address.
+    fn round_up_to_mapping(self) -> Option<Self>;
 }
 
 pub trait TargetPhysicalAllocator {

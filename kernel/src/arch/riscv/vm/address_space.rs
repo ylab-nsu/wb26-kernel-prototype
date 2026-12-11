@@ -1,7 +1,9 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use riscv::register::satp::Satp;
 use riscv::{asm::sfence_vma_all, register::satp};
 
+use crate::arch::traits::TargetAddressSpaceGuard;
 use crate::sync::Mutex;
 use crate::{
     arch::{
@@ -120,12 +122,24 @@ impl TargetAddressSpace for Sv39AddressSpace {
         )
     }
 
-    unsafe fn switch(&self) {
+    unsafe fn switch_guarded(&self) -> impl TargetAddressSpaceGuard {
+        let old_satp = satp::read();
+
         let pa = self.root_page_table.get_phys_addr();
         let ppn = pa.into_bits() >> 12;
-        debug!("Switch to an address space with PPN 0x{ppn:x}");
 
-        satp::set(satp::Mode::Sv39, 0, ppn as usize);
+        unsafe { satp::set(satp::Mode::Sv39, 0, ppn as usize) };
+        sfence_vma_all();
+
+        Sv39AddressSpaceSwitchGuard(old_satp)
+    }
+}
+
+struct Sv39AddressSpaceSwitchGuard(Satp);
+impl TargetAddressSpaceGuard for Sv39AddressSpaceSwitchGuard {}
+impl Drop for Sv39AddressSpaceSwitchGuard {
+    fn drop(&mut self) {
+        unsafe { satp::write(self.0) };
         sfence_vma_all();
     }
 }
