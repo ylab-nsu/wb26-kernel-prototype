@@ -1,6 +1,6 @@
 
-_start = crt0
-ENTRY(_start)
+_start = crt0;
+ENTRY(_start);
 
 SECTIONS
 {

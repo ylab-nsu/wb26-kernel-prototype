@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "almond-rt",
+    "almond-rt-macros",
     "kernel",
     "user-programs",
 ]

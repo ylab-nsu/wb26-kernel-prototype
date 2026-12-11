@@ -4,21 +4,25 @@
 use core::panic::PanicInfo;
 
 mod arch;
-pub use crate::arch::*;
+#[macro_use]
+pub mod print;
+
+pub use crate::arch::syscalls;
+pub use almond_rt_macros::entry;
 
 pub const EXIT_SUCCESS: i32 = 0;
 pub const EXIT_FAILURE: i32 = -1;
 
-unsafe extern "C" {
-    fn main() -> i32;
-}
-
 #[unsafe(export_name = "crt0")]
-pub fn crt0() -> ! {
-    exit(unsafe { main() });
+pub extern "C" fn crt0() -> ! {
+    unsafe extern "Rust" {
+        fn main();
+    }
+    unsafe { main() }
+    syscalls::exit(EXIT_SUCCESS)
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    exit(EXIT_FAILURE);
+    syscalls::exit(EXIT_FAILURE)
 }
