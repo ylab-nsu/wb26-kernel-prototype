@@ -38,6 +38,14 @@ impl MappingPermissions {
     }
 }
 
+impl PartialEq for MappingPermissions {
+    fn eq(&self, other: &Self) -> bool {
+        self.into_bits() == other.into_bits()
+    }
+}
+
+impl Eq for MappingPermissions {}
+
 impl Display for MappingPermissions {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_char('[').unwrap();

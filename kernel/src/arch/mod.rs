@@ -36,6 +36,8 @@ cfg_select! {
             pub type TimeConverter = super::riscv::time::TimeConverter;
             pub type Alarm = super::riscv::time::Alarm;
         }
+
+        pub const TARGET_ELF_MACHINE: object::elf::Machine = object::elf::EM_RISCV;
     }
     _ => {
         compile_error!("Unsupported platform");
@@ -60,3 +62,7 @@ assert_impl_all!(time::PlatformTemporal: num_traits::PrimInt, num_traits::Unsign
 assert_impl_all!(time::Timer: TargetTimer);
 assert_impl_all!(time::TimeConverter: TargetTimeConverter);
 assert_impl_all!(time::Alarm: TargetAlarm);
+
+const _: () = {
+    let _: object::elf::Machine = TARGET_ELF_MACHINE;
+};
