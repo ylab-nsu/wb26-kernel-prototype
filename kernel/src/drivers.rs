@@ -3,6 +3,7 @@ use crate::arch::Platform;
 use crate::threading::process::Process;
 use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
+use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 use heapless::mpmc;
 
@@ -11,9 +12,7 @@ pub enum TestDriverMessage {
         number: usize,
     },
     PrintString {
-        user_addr: usize,
-        len: usize,
-        process: Arc<Process>,
+        string: String,
     },
     WriteScull {
         user_src: usize,
@@ -69,20 +68,7 @@ pub extern "C" fn driver_task() -> ! {
                 info!("Driver back to work");
             }
             Some(TestDriverMessage::PrintNumber { number }) => info!("PrintNumber: {}", number),
-            Some(TestDriverMessage::PrintString {
-                user_addr,
-                len,
-                process,
-            }) => unsafe {
-                process.address_space.switch();
-                let ptr = user_addr/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
-                let s = core::slice::from_raw_parts(ptr, len);
-                info!("PrintString");
-                print!("`");
-                print!("{}", core::str::from_utf8_unchecked(s));
-                println!("`");
-                with_current(|current| current.process.as_ref().unwrap().address_space.switch());
-            },
+            Some(TestDriverMessage::PrintString { string }) => print!("{}", string),
             Some(TestDriverMessage::WriteScull {
                 user_src,
                 scull_dst,

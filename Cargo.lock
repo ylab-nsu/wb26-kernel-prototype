@@ -16,6 +16,7 @@ name = "almond-rt"
 version = "0.1.0"
 dependencies = [
  "almond-rt-macros",
+ "heapless",
 ]
 
 [[package]]
