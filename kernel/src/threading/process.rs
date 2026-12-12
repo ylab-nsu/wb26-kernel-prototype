@@ -48,7 +48,7 @@ impl ProcessBuilder {
                 threads: Vec::new(),
                 terminated: false,
                 next_child_id: 0,
-                childs: HashMap::new(),
+                children: HashMap::new(),
             }),
         }))
     }
@@ -67,7 +67,7 @@ struct ProcessInner {
     terminated: bool,
 
     next_child_id: usize,
-    childs: HashMap<usize, Arc<ProcessResult>>,
+    children: HashMap<usize, Arc<ProcessResult>>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -132,7 +132,7 @@ impl Process {
         let id = inner.next_child_id;
         inner.next_child_id += 1;
 
-        inner.childs.insert(id, child);
+        inner.children.insert(id, child);
 
         id
     }

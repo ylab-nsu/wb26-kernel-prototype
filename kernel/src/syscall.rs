@@ -17,32 +17,6 @@ fn copy_current_process_weak() -> Weak<Process> {
     Arc::downgrade(&copy_current_process())
 }
 
-fn exec_syscall(path: &str, process: Arc<Process>) -> Result<usize, ExecSyscallError> {
-    let loader = ProcessLoader::default();
-    let file = match get_file_from_initramfs(&path) {
-        Ok(file) => file,
-        Err(error) => {
-            info!("Could not open file: {:?}", error);
-            return Err(ExecSyscallError::FileNotFound);
-        }
-    };
-
-    let thread = match loader.exec(file) {
-        Ok(thread) => thread,
-        Err(error) => {
-            info!("Could not start process: {:?}", error);
-            return match error {
-                ExecError::InvalidFile(_) => Err(ExecSyscallError::InvalidFile),
-                ExecError::UnknownFormat => Err(ExecSyscallError::UnknownFormat),
-                ExecError::FileReadError => Err(ExecSyscallError::FileReadError),
-                ExecError::OutOfMemory => Err(ExecSyscallError::OutOfMemory),
-            };
-        }
-    };
-
-    return Ok(process.add_child(thread.process.clone().unwrap().result.clone()));
-}
-
 pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usize, _arg4: usize) {
     let syscall = match SyscallNumber::try_from(syscall_number) {
         Ok(res) => res,
@@ -120,3 +94,30 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
         }
     }
 }
+
+fn exec_syscall(path: &str, process: Arc<Process>) -> Result<usize, ExecSyscallError> {
+    let loader = ProcessLoader::default();
+    let file = match get_file_from_initramfs(&path) {
+        Ok(file) => file,
+        Err(error) => {
+            info!("Could not open file: {:?}", error);
+            return Err(ExecSyscallError::FileNotFound);
+        }
+    };
+
+    let thread = match loader.exec(file) {
+        Ok(thread) => thread,
+        Err(error) => {
+            info!("Could not start process: {:?}", error);
+            return match error {
+                ExecError::InvalidFile(_) => Err(ExecSyscallError::InvalidFile),
+                ExecError::UnknownFormat => Err(ExecSyscallError::UnknownFormat),
+                ExecError::FileReadError => Err(ExecSyscallError::FileReadError),
+                ExecError::OutOfMemory => Err(ExecSyscallError::OutOfMemory),
+            };
+        }
+    };
+
+    return Ok(process.add_child(thread.process.clone().unwrap().result.clone()));
+}
+
