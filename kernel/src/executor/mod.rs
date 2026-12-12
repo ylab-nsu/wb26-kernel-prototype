@@ -10,7 +10,10 @@ use core::future::Future;
 use alloc::sync::Arc;
 use crossbeam_queue::SegQueue;
 
-use crate::{executor::{futures::{sleep, yield_now}, task::Task}, time::Duration};
+use crate::{
+    drivers::{printer::driver_print, scull::driver_scull},
+    executor::task::Task,
+};
 
 pub mod futures;
 
@@ -57,38 +60,9 @@ impl Executor {
     }
 }
 
-async fn compound() {
-    debug!("Start compound");
-    sleep(Duration::from_secs(1)).await;
-    debug!("One compound");
-    yield_now().await;
-    debug!("Two compound");
-    sleep(Duration::from_secs(1)).await;
-    debug!("Finish compound");
-}
-
-async fn test() {
-    debug!("Start");
-    yield_now().await;
-    debug!("One");
-    yield_now().await;
-    debug!("Two");
-    sleep(Duration::from_secs(1)).await;
-    debug!("Finish");
-}
-
 pub extern "C" fn executor() -> ! {
-    Executor::get().spawn(test());
-
-    Executor::get().spawn(async {
-        debug!("Start2");
-        sleep(Duration::from_millis(500)).await;
-        debug!("One2");
-        compound().await;
-        debug!("Two2");
-        sleep(Duration::from_secs(2)).await;
-        debug!("Finish2");
-    });
+    Executor::get().spawn(driver_print());
+    Executor::get().spawn(driver_scull());
 
     Executor::worker(&Executor::get().task_queue);
 

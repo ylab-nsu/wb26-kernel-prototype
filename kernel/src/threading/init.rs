@@ -4,7 +4,6 @@ use crate::arch::{
     map_kernel_sections, AddressSpace, PhysicalAddress, PhysicalAllocator, Platform,
     VirtualAddress, KERNEL_LAYOUT,
 };
-use crate::drivers::driver_task;
 use crate::executor::executor;
 use crate::threading::process::{Process, ProcessExt};
 use crate::threading::process::ProcessBuilder;
@@ -86,9 +85,6 @@ pub fn setup_threads(kernel_process: Arc<Process>) {
     println!();
 
     unsafe { create_initial_invalid_thread() };
-
-    let driver_task = kernel_process.spawn_kernel(driver_task, SchedulerPriority::P1);
-    schedule_thread(driver_task);
 
     let executor = kernel_process.spawn_kernel(executor, SchedulerPriority::P1);
     info!("Spawned executor thread {}", executor.id);
