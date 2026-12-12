@@ -1,29 +1,16 @@
 
+#[repr(usize)]
 pub enum SyscallNumber {
-    PrintNumber,
-    PrintStr,
-    WriteScull,
-    ReadScull,
-    SchedYield,
-    Exit,
-    Exec,
+    PrintNumber = 1,
+    PrintStr = 2,
+    WriteScull = 3,
+    ReadScull = 4,
+    SchedYield = 5,
+    Exit = 6,
+    Exec = 7,
 }
 
 pub struct InvalidSyscallNumberError;
-
-impl From<SyscallNumber> for usize {
-    fn from(value: SyscallNumber) -> usize {
-        match value {
-            SyscallNumber::PrintNumber => 1,
-            SyscallNumber::PrintStr => 2,
-            SyscallNumber::WriteScull => 3,
-            SyscallNumber::ReadScull => 4,
-            SyscallNumber::SchedYield => 5,
-            SyscallNumber::Exit => 6,
-            SyscallNumber::Exec => 7,
-        }
-    }
-}
 
 impl TryFrom<usize> for SyscallNumber {
     type Error = InvalidSyscallNumberError;

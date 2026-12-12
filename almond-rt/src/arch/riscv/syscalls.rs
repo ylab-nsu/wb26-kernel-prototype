@@ -9,7 +9,7 @@ pub fn print_number(number: i32) {
         asm!(
         "ecall",
         in("a0") number,
-        in("a7") usize::from(SyscallNumber::PrintNumber),
+        in("a7") SyscallNumber::PrintNumber as usize,
         options(nostack),
         );
     }
@@ -21,7 +21,7 @@ pub fn print_str(s: &str) {
         "ecall",
         in("a0") s.as_ptr(),
         in("a1") s.len(),
-        in("a7") usize::from(SyscallNumber::PrintStr),
+        in("a7") SyscallNumber::PrintStr as usize,
         options(nostack),
         );
     }
@@ -37,7 +37,7 @@ pub fn write_scull(src: &[u8], scull_dst: usize) {
         in("a0") src.as_ptr(),
         in("a1") scull_dst,
         in("a2") src.len(),
-        in("a7") usize::from(SyscallNumber::WriteScull),
+        in("a7") SyscallNumber::WriteScull as usize,
         options(nostack),
         );
     }
@@ -50,7 +50,7 @@ pub fn read_scull(dst: &mut [u8], scull_src: usize) {
         in("a0") dst.as_ptr(),
         in("a1") scull_src,
         in("a2") dst.len(),
-        in("a7") usize::from(SyscallNumber::ReadScull),
+        in("a7") SyscallNumber::ReadScull as usize,
         options(nostack),
         );
     }
@@ -60,7 +60,7 @@ pub fn sched_yield() {
     unsafe {
         asm!(
         "ecall",
-        in("a7") usize::from(SyscallNumber::SchedYield),
+        in("a7") SyscallNumber::SchedYield as usize,
         options(nostack),
         );
     }
@@ -71,7 +71,7 @@ pub fn exit(code: i32) -> ! {
         asm!(
         "ecall",
         in("a0") code,
-        in("a7") usize::from(SyscallNumber::Exit),
+        in("a7") SyscallNumber::Exit as usize,
         options(nostack, noreturn),
         );
     }
@@ -86,7 +86,7 @@ pub fn exec(path: &str) -> Result<ChildProcessHandle, ExecSyscallError> {
         in("a0") path.as_ptr(),
         in("a1") path.len(),
         in("a2") &mut res,
-        in("a7") usize::from(SyscallNumber::Exec),
+        in("a7") SyscallNumber::Exec as usize,
         options(nostack),
         );
     }

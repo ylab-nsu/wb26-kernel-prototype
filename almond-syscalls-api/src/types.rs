@@ -1,24 +1,13 @@
-#[derive(Debug)]
-pub enum ExecSyscallError {
-    FileNotFound,
-    InvalidFile,
-    UnknownFormat,
-    FileReadError,
-    OutOfMemory,
-    UnknownError,
-}
 
-impl From<ExecSyscallError> for usize {
-    fn from(value: ExecSyscallError) -> usize {
-        match value {
-           ExecSyscallError::FileNotFound => 1,
-           ExecSyscallError::InvalidFile => 2,
-           ExecSyscallError::UnknownFormat => 3,
-           ExecSyscallError::FileReadError => 4,
-           ExecSyscallError::OutOfMemory => 5,
-           ExecSyscallError::UnknownError => 1337,
-        }
-    }
+#[derive(Debug)]
+#[repr(usize)]
+pub enum ExecSyscallError {
+    FileNotFound = 1,
+    InvalidFile = 2,
+    UnknownFormat = 3,
+    FileReadError = 4,
+    OutOfMemory = 5,
+    UnknownError = 1337,
 }
 
 impl From<usize> for ExecSyscallError {
@@ -65,7 +54,7 @@ impl From<Result<usize, ExecSyscallError>> for ExecResult {
             },
             Err(err) => ExecResult { 
                 child_id: 0, 
-                error: usize::from(err),
+                error: err as usize,
             }
         }
     }
