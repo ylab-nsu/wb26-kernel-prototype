@@ -3,19 +3,20 @@ ENTRY(_start);
 
 SECTIONS
 {
-  .text : {
+  . = 0x400000;
+  .text : ALIGN(0x1000) {
     *(.text*);              /* Program code */
   }
 
-  .rodata : {
+  .rodata : ALIGN(0x1000) {
     *(.rodata*);            /* Read-only data */
   }
 
-  .data : {
+  .data : ALIGN(0x1000) {
     *(.data*);              /* Initialized variables */
   }
 
-  .bss : {
+  .bss : ALIGN(0x1000) {
     *(.bss*);               /* Uninitialized variables */
     *(COMMON);
   }
