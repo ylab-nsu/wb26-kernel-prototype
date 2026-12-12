@@ -6,8 +6,8 @@ use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
 use alloc::string::String;
 use alloc::sync::{Arc, Weak};
-use almond_syscalls_api::types::{ExecResult, ExecSyscallError};
-use almond_syscalls_api::SyscallNumber;
+use almond_user_abi::types::{ExecResult, ExecSyscallError};
+use almond_user_abi::SyscallNumber;
 
 fn copy_current_process() -> Arc<Process> {
     with_current(|current| current.process.as_ref().unwrap().clone())

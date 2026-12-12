@@ -5,5 +5,5 @@ edition = "2024"
 
 [dependencies]
 almond-rt-macros = { path = "../almond-rt-macros" }
-almond-syscalls-api = { path = "../almond-syscalls-api/" }
+almond-user-abi = { path = "../almond-user-abi/" }
 heapless = "0.9.3"

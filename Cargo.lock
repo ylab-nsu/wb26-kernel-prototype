@@ -16,7 +16,7 @@ name = "almond-rt"
 version = "0.1.0"
 dependencies = [
  "almond-rt-macros",
- "almond-syscalls-api",
+ "almond-user-abi",
  "heapless",
 ]
 
@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "almond-syscalls-api"
+name = "almond-user-abi"
 version = "0.1.0"
 
 [[package]]
@@ -298,7 +298,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 name = "kernel"
 version = "0.1.0"
 dependencies = [
- "almond-syscalls-api",
+ "almond-user-abi",
  "bitfield-struct",
  "bitmap-allocator",
  "cordyceps",

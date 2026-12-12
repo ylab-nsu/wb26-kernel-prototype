@@ -1,7 +1,7 @@
-use almond_syscalls_api::SyscallNumber;
-use almond_syscalls_api::types::ExecResult;
-pub use almond_syscalls_api::types::ExecSyscallError;
-pub use almond_syscalls_api::types::ChildProcessHandle;
+use almond_user_abi::SyscallNumber;
+use almond_user_abi::types::ExecResult;
+pub use almond_user_abi::types::ExecSyscallError;
+pub use almond_user_abi::types::ChildProcessHandle;
 use core::arch::asm;
 
 pub fn print_number(number: i32) {
