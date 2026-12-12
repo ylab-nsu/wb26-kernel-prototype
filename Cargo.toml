@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "almond-rt",
-    "almond-rt-macros",
+    "almond-rt-macros", "almond-syscalls-api",
     "kernel",
     "user-programs/og-process",
     "user-programs/scull-user",

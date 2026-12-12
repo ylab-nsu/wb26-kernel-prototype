@@ -16,6 +16,7 @@ name = "almond-rt"
 version = "0.1.0"
 dependencies = [
  "almond-rt-macros",
+ "almond-syscalls-api",
  "heapless",
 ]
 
@@ -27,6 +28,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "almond-syscalls-api"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"
@@ -229,6 +234,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
+name = "foldhash"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
+
+[[package]]
 name = "futures-task"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -258,6 +269,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashbrown"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+dependencies = [
+ "foldhash",
+ "rustc-std-workspace-alloc",
+]
+
+[[package]]
 name = "heapless"
 version = "0.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -277,6 +298,7 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 name = "kernel"
 version = "0.1.0"
 dependencies = [
+ "almond-syscalls-api",
  "bitfield-struct",
  "bitmap-allocator",
  "cordyceps",
@@ -286,6 +308,7 @@ dependencies = [
  "embedded-alloc",
  "fdt",
  "futures-task",
+ "hashbrown",
  "heapless",
  "num-traits",
  "object",
@@ -503,6 +526,12 @@ dependencies = [
  "libc",
  "rustversion",
 ]
+
+[[package]]
+name = "rustc-std-workspace-alloc"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f9d441c3b2ebf55cebf796bfdc265d67fa09db17b7bb6bd4be75c509e1e8fec3"
 
 [[package]]
 name = "rustc_version"

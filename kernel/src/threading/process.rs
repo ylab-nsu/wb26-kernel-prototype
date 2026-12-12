@@ -5,6 +5,7 @@ use core::{
 
 use alloc::{sync::Arc, vec::Vec};
 use derive_setters::Setters;
+use hashbrown::HashMap;
 
 use crate::{
     arch::AddressSpace,
@@ -46,6 +47,8 @@ impl ProcessBuilder {
             inner: Mutex::new(ProcessInner {
                 threads: Vec::new(),
                 terminated: false,
+                next_child_id: 0,
+                childs: HashMap::new(),
             }),
         }))
     }
@@ -62,6 +65,9 @@ pub struct Process {
 struct ProcessInner {
     threads: Vec<ThreadWeak>,
     terminated: bool,
+
+    next_child_id: usize,
+    childs: HashMap<usize, Arc<ProcessResult>>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -118,6 +124,17 @@ impl Process {
         inner.threads.push(thread.downgrade());
 
         Ok(())
+    }
+
+    pub fn add_child(&self, child: Arc<ProcessResult>) -> usize {
+        let mut inner =  self.inner.lock();
+
+        let id = inner.next_child_id;
+        inner.next_child_id += 1;
+
+        inner.childs.insert(id, child);
+
+        id
     }
 
     pub fn spawn_user(

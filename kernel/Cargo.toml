@@ -39,6 +39,8 @@ crossbeam-queue = { version = "0.3.14", default-features = false, features = ["a
 cordyceps = "0.3.4"
 object = { version = "0.41.1", default-features = false, features = ["elf", "read_core"] }
 tar-no-std = "0.6.0"
+hashbrown = { version = "0.17.2", default-features = false, features = ["alloc", "default-hasher"] }
+almond-syscalls-api = { path = "../almond-syscalls-api" }
 
 [build-dependencies]
 tar = "0.4.46"
