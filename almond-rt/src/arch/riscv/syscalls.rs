@@ -1,7 +1,7 @@
 use almond_user_abi::SyscallNumber;
-use almond_user_abi::types::ExecResult;
-pub use almond_user_abi::types::ExecSyscallError;
-pub use almond_user_abi::types::ChildProcessHandle;
+pub use almond_user_abi::exec::{ ExecResult, ExecSyscallError, ChildProcessHandle };
+pub use almond_user_abi::wait::{ WaitResult, WaitSyscallError, ExitStatus };
+pub use almond_user_abi::exit::ExitCode;
 use core::arch::asm;
 
 pub fn print_number(number: i32) {
@@ -66,11 +66,11 @@ pub fn sched_yield() {
     }
 }
 
-pub fn exit(code: i32) -> ! {
+pub fn exit(code: ExitCode) -> ! {
     unsafe {
         asm!(
         "ecall",
-        in("a0") code,
+        in("a0") code.into_code(),
         in("a7") SyscallNumber::Exit as usize,
         options(nostack, noreturn),
         );
@@ -91,5 +91,21 @@ pub fn exec(path: &str) -> Result<ChildProcessHandle, ExecSyscallError> {
         );
     }
 
-    return res.into_result();
+    res.into_result()
+}
+
+pub fn wait(handle: ChildProcessHandle) -> Result<ExitStatus, WaitSyscallError> {
+    let mut res: WaitResult = WaitResult::from(Err(WaitSyscallError::UnknownError));
+
+    unsafe {
+        asm!(
+        "ecall",
+        in("a0") handle.into_id(),
+        in("a1") &mut res,
+        in("a7") SyscallNumber::Wait as usize,
+        options(nostack),
+        );
+    }
+
+    res.into_result()
 }

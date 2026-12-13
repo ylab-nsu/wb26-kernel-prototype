@@ -6,6 +6,7 @@ use core::{
 use alloc::{sync::Arc, vec::Vec};
 use derive_setters::Setters;
 use hashbrown::HashMap;
+pub use almond_user_abi::wait::{ ExitStatus, ExitCode };
 
 use crate::{
     arch::AddressSpace,
@@ -127,7 +128,7 @@ impl Process {
     }
 
     pub fn add_child(&self, child: Arc<ProcessResult>) -> usize {
-        let mut inner =  self.inner.lock();
+        let mut inner = self.inner.lock();
 
         let id = inner.next_child_id;
         inner.next_child_id += 1;
@@ -135,6 +136,16 @@ impl Process {
         inner.children.insert(id, child);
 
         id
+    }
+
+    pub fn wait_child(&self, child_id: usize) -> Option<ExitStatus> {
+        let waitee = {
+            let mut inner = self.inner.lock();
+
+            inner.children.remove(&child_id)
+        };
+
+        waitee.map(|res| res.wait())
     }
 
     pub fn spawn_user(
@@ -182,7 +193,7 @@ impl core::fmt::Debug for Process {
 impl Drop for Process {
     fn drop(&mut self) {
         if !self.result.is_set() {
-            self.result.set_status(ExitStatus::ExitCode(0));
+            self.result.set_status(ExitStatus::ExitCode(ExitCode::SUCCESS));
         }
     }
 }
@@ -190,12 +201,6 @@ impl Drop for Process {
 #[derive(Debug)]
 pub struct ProcessResult {
     status: Mutex<Option<ExitStatus>>,
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum ExitStatus {
-    ExitCode(i32),
-    Aborted,
 }
 
 impl ProcessResult {
@@ -215,7 +220,8 @@ impl ProcessResult {
 
     pub fn wait(&self) -> ExitStatus {
         loop {
-            if let Some(status) = { *self.status.lock() } {
+            let status = { *self.status.lock() };
+            if let Some(status) = status {
                 return status;
             } else {
                 reschedule();

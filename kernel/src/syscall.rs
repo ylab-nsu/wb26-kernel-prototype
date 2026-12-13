@@ -6,8 +6,10 @@ use crate::threading::scheduler::reschedule;
 use crate::threading::thread::with_current;
 use alloc::string::String;
 use alloc::sync::{Arc, Weak};
-use almond_user_abi::types::{ExecResult, ExecSyscallError};
 use almond_user_abi::SyscallNumber;
+use almond_user_abi::exec::{ExecResult, ExecSyscallError};
+use almond_user_abi::wait::{WaitResult, WaitSyscallError};
+use almond_user_abi::exit::ExitCode;
 
 fn copy_current_process() -> Arc<Process> {
     with_current(|current| current.process.as_ref().unwrap().clone())
@@ -69,8 +71,8 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
         ),
         SyscallNumber::SchedYield => reschedule(),
         SyscallNumber::Exit => {
-            _ = copy_current_process().terminate(ExitStatus::ExitCode(arg1 as i32))
-        }
+            _ = copy_current_process().terminate(ExitStatus::ExitCode(ExitCode::from(arg1 as i32)))
+        },
         SyscallNumber::Exec => {
             let path_ptr = arg1 as *const u8;
             let path_len = arg2;
@@ -91,7 +93,20 @@ pub fn handle_syscall(syscall_number: usize, arg1: usize, arg2: usize, arg3: usi
                     copy_current_process(),
                 )));
             }
-        }
+        },
+        SyscallNumber::Wait => {
+            let child_id = arg1;
+            let res_ptr = arg2 as *mut WaitResult;
+
+            // SAFETY: the user may spoof the address of the buffer, so this is unsound :(
+            // TODO: check that the address actually belongs to the user process
+            unsafe {
+                res_ptr.write(WaitResult::from(wait_syscall(
+                    child_id,
+                    copy_current_process(),
+                )));
+            }
+        },
     }
 }
 
@@ -121,3 +136,6 @@ fn exec_syscall(path: &str, process: Arc<Process>) -> Result<usize, ExecSyscallE
     return Ok(process.add_child(thread.process.clone().unwrap().result.clone()));
 }
 
+fn wait_syscall(child_id: usize, process: Arc<Process>) -> Result<ExitStatus, WaitSyscallError> {
+    process.wait_child(child_id).ok_or(WaitSyscallError::NoSuchChild)
+}

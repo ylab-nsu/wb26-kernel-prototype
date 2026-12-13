@@ -28,6 +28,12 @@ pub struct ChildProcessHandle {
     id: usize,
 }
 
+impl ChildProcessHandle {
+    pub fn into_id(self) -> usize {
+        self.id
+    }
+}
+
 #[repr(C)]
 pub struct ExecResult {
     child_id: usize,

@@ -13,7 +13,5 @@ fn main() -> ExitCode {
     println!("! Result: {}", a);
     syscalls::print_number(a as i32);
 
-    let child: syscalls::ChildProcessHandle = syscalls::exec("/usr/bin/og-process").unwrap();
-
     return ExitCode::from(10);
 }

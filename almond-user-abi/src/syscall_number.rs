@@ -8,6 +8,7 @@ pub enum SyscallNumber {
     SchedYield = 5,
     Exit = 6,
     Exec = 7,
+    Wait = 8,
 }
 
 pub struct InvalidSyscallNumberError;
@@ -24,6 +25,7 @@ impl TryFrom<usize> for SyscallNumber {
             5 => Ok(SyscallNumber::SchedYield),
             6 => Ok(SyscallNumber::Exit),
             7 => Ok(SyscallNumber::Exec),
+            8 => Ok(SyscallNumber::Wait),
             _ => Err(InvalidSyscallNumberError),
         }
     }
