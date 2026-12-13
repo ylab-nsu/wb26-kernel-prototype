@@ -2,7 +2,8 @@
 members = [
     "almond-rt",
     "almond-rt-macros", 
-    "almond-user-abi",
+    "almond-user-abi", 
+    "init",
     "kernel",
     "user-programs/og-process",
     "user-programs/scull-user",

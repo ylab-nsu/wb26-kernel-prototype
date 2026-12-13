@@ -4,6 +4,7 @@ use std::process::Command;
 use std::fs::File;
 
 const USER_PACKAGES: [&str; 3] = ["user1", "scull-user", "og-process"];
+const INIT_PACKAGE: &str = "init";
 
 fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -15,8 +16,10 @@ fn main() {
     println!("cargo:rustc-link-arg=-T{}", link_script.display());
     println!("cargo:rerun-if-changed=link_script.ld");
 
+    let init_target_dir = &out_dir;
     let user_target_dir = &out_dir.join("user_programs");
-    let mut common_user_cargo_args = vec![
+
+    let mut common_cargo_args = vec![
         "build",
         "--target",
         &target
@@ -25,14 +28,27 @@ fn main() {
     let profile = env::var("PROFILE").unwrap();
     match profile.as_str() {
         "debug" => {}
-        "release" => common_user_cargo_args.push("--release"),
+        "release" => common_cargo_args.push("--release"),
         p => {
             panic!("Unknown profile: {p}")
         }
     }
 
+    let mut cargo_args = common_cargo_args.clone();
+    cargo_args.push("--package");
+    cargo_args.push(INIT_PACKAGE);
+
+    let status = Command::new("cargo")
+        .args(cargo_args)
+        .env("CARGO_TARGET_DIR", init_target_dir)
+        .status();
+    if status.is_err() || !status.unwrap().success() {
+        panic!("Failed to build {INIT_PACKAGE} package");
+    }
+    println!("cargo:rerun-if-changed=../{INIT_PACKAGE}");
+
     for user_pkg in USER_PACKAGES {
-        let mut cargo_args = common_user_cargo_args.clone();
+        let mut cargo_args = common_cargo_args.clone();
         cargo_args.push("--package");
         cargo_args.push(user_pkg);
 
@@ -44,7 +60,7 @@ fn main() {
             panic!("Failed to build {user_pkg} package");
         }
 
-        println!("cargo:rerun-if-changed=../user-programs/{user_pkg}",);
+        println!("cargo:rerun-if-changed=../user-programs/{user_pkg}");
     }
 
     let mut initramfs_files: std::vec::Vec<(PathBuf, String)> = std::vec::Vec::new();
@@ -55,6 +71,10 @@ fn main() {
             format!("/usr/bin/{}", user_pkg),
         ));
     }
+    initramfs_files.push((
+        init_target_dir.join(&target).join(&profile).join(INIT_PACKAGE),
+        format!("/bin/init"),
+    ));
 
     let initramfs_file = File::create(&initramfs_path).unwrap();
     let mut initramfs_builder = tar::Builder::new(initramfs_file);

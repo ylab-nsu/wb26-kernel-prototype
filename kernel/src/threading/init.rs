@@ -40,7 +40,7 @@ pub fn setup_threads(kernel_process: Arc<Process>) {
     schedule_thread(executor);
 
     let loader = ProcessLoader::default();
-    let file = match get_file_from_initramfs("/usr/bin/user1") {
+    let file = match get_file_from_initramfs("/bin/init") {
         Ok(file) => file,
         Err(error) => {
             info!("Could not open init file: {:?}", error);
