@@ -220,6 +220,10 @@ impl ProcessResult {
 
     pub fn wait(&self) -> ExitStatus {
         loop {
+            // In Rust 2021 edition we must first copy the status to this variable,
+            // so MutexGuard is droped at the end of this statement.
+            // Otherwise, the lifetime of the MutexGuard would be extended to whole loop iteration,
+            // so the lock would be held when we call reschedule.
             let status = { *self.status.lock() };
             if let Some(status) = status {
                 return status;
