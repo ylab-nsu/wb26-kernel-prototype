@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::fs::File;
 
-const USER_PACKAGES: [&str; 3] = ["user1", "scull-user", "og-process"];
+const USER_PACKAGES: [&str; 4] = ["user1", "scull-user", "og-process", "user2"];
 const INIT_PACKAGE: &str = "init";
 
 fn main() {

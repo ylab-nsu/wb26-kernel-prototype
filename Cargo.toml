@@ -8,6 +8,7 @@ members = [
     "user-programs/og-process",
     "user-programs/scull-user",
     "user-programs/user1",
+    "user-programs/user2",
 ]
 default-members = ["kernel"]
 resolver = "2"
