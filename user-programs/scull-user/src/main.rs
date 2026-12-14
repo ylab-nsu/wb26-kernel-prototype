@@ -11,20 +11,20 @@ fn main() -> ExitCode {
     for i in 0..128 {
         arr[i] = i as u8;
     }
-    println!("scull_user wants to write data to device");
+    let _ = println!("scull_user wants to write data to device");
     syscalls::write_scull(&arr, 50);
     syscalls::sched_yield();
 
     let mut in_buf: [u8; _] = [64; 20];
-    println!("scull_user wants to read data from device");
+    let _ = println!("scull_user wants to read data from device");
     syscalls::read_scull(&mut in_buf, 137);
-    println!("but before we yield, the read syscall is still in queue");
-    println!("if we clone the buffer and print, the data is still uninitialized");
+    let _ = println!("but before we yield, the read syscall is still in queue");
+    let _ = println!("if we clone the buffer and print, the data is still uninitialized");
     let in_buf_copy = in_buf.clone();
     syscalls::print_str(unsafe { core::str::from_utf8_unchecked(&in_buf_copy) });
     syscalls::sched_yield(); // In current implementation you should yield for your syscalls to be processed
 
-    println!("scull_user now has right data in the buffer");
+    let _ = println!("scull_user now has right data in the buffer");
     syscalls::print_str(unsafe { core::str::from_utf8_unchecked(&in_buf) });
     syscalls::sched_yield();
 

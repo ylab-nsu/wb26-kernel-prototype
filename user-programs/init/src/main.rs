@@ -11,7 +11,7 @@ struct Program<'a> {
 
 #[entry]
 fn main() -> ExitCode {
-    println!("Init: Starting user programs...");
+    let _ = println!("Init: Starting user programs...");
 
     let mut user_programs: [Program; 3] = [
         Program {
@@ -35,13 +35,13 @@ fn main() -> ExitCode {
         prog.handle = match syscalls::exec(prog.path) {
             Ok(handle) => Some(handle),
             Err(err) => {
-                println!("Init: Failed to start {}: {:?}", prog.path, err);
+                let _ = println!("Init: Failed to start {}: {:?}", prog.path, err);
                 None
             },
         };
     }
 
-    println!("Init: Watching all of my children die");
+    let _ = println!("Init: Watching all of my children die");
 
     let mut any_child_alive = true;
     while any_child_alive {
@@ -51,21 +51,21 @@ fn main() -> ExitCode {
             if let Some(handle) = prog.handle.take() {
                 match syscalls::wait(handle) {
                     Ok(status) => {
-                        println!("Init: {} died with status: {:?}", prog.path, status);
+                        let _ = println!("Init: {} died with status: {:?}", prog.path, status);
                     },
                     Err(err) => {
-                        println!("Init: failed to wait for {} death: {:?}", prog.path, err);
+                        let _ = println!("Init: failed to wait for {} death: {:?}", prog.path, err);
                     },
                 }
 
-                if (prog.restart) {
+                if prog.restart {
                     prog.handle = match syscalls::exec(prog.path) {
                         Ok(handle) => {
                             any_child_alive = true;
                             Some(handle)
                         },
                         Err(err) => {
-                            println!("Init: Failed to start {}: {:?}", prog.path, err);
+                            let _ = println!("Init: Failed to start {}: {:?}", prog.path, err);
                             None
                         },
                     };

@@ -7,7 +7,7 @@ use almond_rt::{ syscalls, entry, ExitCode };
 fn main() -> ExitCode {
 
     loop {
-        syscalls::exec("/usr/bin/fork-bomb");
+        let _ = syscalls::exec("/usr/bin/fork-bomb");
     }
 
     return ExitCode::from(10);
