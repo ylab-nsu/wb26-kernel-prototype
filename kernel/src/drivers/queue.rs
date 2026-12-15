@@ -81,8 +81,8 @@ impl<T> DriverMessageQueue<T> {
 
 macro_rules! static_driver_msg_queue {
     ($type:ty) => {{
-        static STUB: MessageNode<$type> = MessageNode::new_stub();
-        unsafe { DriverMessageQueue::new_with_static_stub(&STUB) }
+        static STUB: $crate::drivers::queue::MessageNode<$type> = $crate::drivers::queue::MessageNode::new_stub();
+        unsafe { $crate::drivers::queue::DriverMessageQueue::new_with_static_stub(&STUB) }
     }};
 }
 

@@ -1,8 +1,8 @@
 use alloc::sync::{Arc, Weak};
 
-use super::queue::{static_driver_msg_queue, DriverMessageQueue, MessageNode};
+use super::queue::{static_driver_msg_queue, DriverMessageQueue};
 use crate::arch::traits::TargetAddressSpace;
-use crate::threading::{process::Process, thread::with_current};
+use crate::threading::{process::Process};
 
 pub enum ScullDriverMessage {
     Write {
@@ -34,13 +34,12 @@ pub async fn driver_scull() {
                 count: len,
                 process,
             } => unsafe {
-                process.address_space.switch();
+                let _guard = process.address_space.switch_guarded();
                 info!("WriteScull something");
                 assert!(scull_dst + len <= SCULL_AREA.len());
-                let src = user_src/*.wrapping_sub(Platform::get_user_va_offset())*/ as *const u8;
+                let src = user_src as *const u8;
                 let dst = SCULL_AREA.as_mut_ptr().add(scull_dst);
                 core::ptr::copy(src, dst, len);
-                with_current(|current| current.process.as_ref().unwrap().address_space.switch());
             },
             ScullDriverMessage::Read {
                 user_dst,
@@ -49,15 +48,12 @@ pub async fn driver_scull() {
                 process,
             } => unsafe {
                 if let Some(strong) = process.upgrade() {
-                    strong.address_space.switch();
+                    let _guard = strong.address_space.switch_guarded();
                     info!("ReadScull something");
                     assert!(scull_src + len <= SCULL_AREA.len());
-                    let dst = user_dst/*.wrapping_sub(Platform::get_user_va_offset())*/ as *mut u8;
+                    let dst = user_dst as *mut u8;
                     let src = SCULL_AREA.as_ptr().add(scull_src);
                     core::ptr::copy(src, dst, len);
-                    with_current(|current| {
-                        current.process.as_ref().unwrap().address_space.switch()
-                    });
                 } else {
                     info!("ReadScull is skipped because address space for result is dead");
                 }

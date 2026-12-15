@@ -1,5 +1,5 @@
 use alloc::string::String;
-use super::queue::{static_driver_msg_queue, DriverMessageQueue, MessageNode};
+use super::queue::{static_driver_msg_queue, DriverMessageQueue};
 
 pub enum PrintDriverMessage {
     Number { number: usize },
