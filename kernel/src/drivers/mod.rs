@@ -25,6 +25,24 @@ pub enum TestDriverMessage {
         count: usize,
         address_space: Weak<AddressSpace>, // If the address space is dead, no need to read
     },
+    UartRx {
+        uart: &'static uart::UART16550,
+        data: [u8; 64],
+        len: usize,
+    },
+    UartTx {
+        uart: &'static uart::UART16550,
+        data: [u8; 64],
+        len: usize,
+    },
+    UartLineStatus {
+        uart: &'static uart::UART16550,
+        lsr: u8,
+    },
+    UartModemStatus {
+        uart: &'static uart::UART16550,
+        msr: u8,
+    },
 }
 
 #[allow(deprecated)]
@@ -110,6 +128,24 @@ pub extern "C" fn driver_task() -> ! {
                     info!("ReadScull is skipped because address space for result is dead");
                 }
             },
+            Some(TestDriverMessage::UartRx { uart: _, data, len }) => {
+                if let Ok(s) = core::str::from_utf8(&data[..len]) {
+                    info!("UART RX: `{}`", s);
+                } else {
+                    info!("UART RX (non-utf8, {} bytes): {:02x?}", len, &data[..len]);
+                }
+            },
+            Some(TestDriverMessage::UartTx { uart, data, len }) => {
+                uart.write(&data[..len]);
+            },
+            Some(TestDriverMessage::UartLineStatus { uart: _, lsr }) => {
+                info!("UART line status: {:#04x}", lsr);
+            },
+            Some(TestDriverMessage::UartModemStatus { uart: _, msr }) => {
+                info!("UART modem status: {:#04x}", msr);
+            },
         }
     }
 }
+
+pub mod uart;

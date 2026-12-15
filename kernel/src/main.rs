@@ -40,6 +40,10 @@ pub fn kernel_main(ctx: BootContext) -> ! {
     let BootContext { address_space } = ctx;
     let kernel_address_space = Arc::new(address_space);
 
+    let uart = &drivers::uart::UART0;
+    uart.init(14);
+    uart.write_str("Hello from UART!!!\n");
+
     setup_threads(kernel_address_space);
     setup_reschedule_timer();
 

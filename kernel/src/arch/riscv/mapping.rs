@@ -1,6 +1,7 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+use crate::arch::riscv::vm::PAGE_SIZE;
 use crate::arch::traits::TargetMapping;
 use crate::{
     arch::{
@@ -79,6 +80,22 @@ pub fn map_kernel_sections(address_space: &AddressSpace) {
                 );
                 registry.push(mapping);
             }
+
+            for uart in crate::drivers::uart::UARTS {
+                let uart_phys = PhysicalAddress::try_from(uart.paddr).unwrap();
+                let uart_alloc = crate::arch::riscv::alloc::RiscvPhysicalAllocation::new_fake(uart_phys, PAGE_SIZE);
+                let uart_vaddr = VirtualAddress::try_from(uart.vaddr).unwrap();
+
+                info!("Map UART MMIO from 0x{:x} to 0x{:x}, size: {:x}, perms: {}", uart_phys, uart_vaddr, PAGE_SIZE, MappingPermissions::rw());
+                let uart_mapping = address_space.map(
+                    uart_vaddr,
+                    Arc::new(uart_alloc),
+                    MappingPermissions::rw(),
+                    MappingFlags::new(),
+                );
+                registry.push(uart_mapping);
+            }
+
             KERNEL_MAPPINGS.call_once(|| registry);
         }
         Some(mappings) => {
