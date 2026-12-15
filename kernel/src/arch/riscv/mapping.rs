@@ -81,18 +81,20 @@ pub fn map_kernel_sections(address_space: &AddressSpace) {
                 registry.push(mapping);
             }
 
-            // Map UART MMIO at 0x10000000 (QEMU virt) into kernel address space.
-            let uart_phys = PhysicalAddress::try_from(0x1000_0000usize).unwrap();
-            let uart_alloc = crate::arch::riscv::alloc::RiscvPhysicalAllocation::new_fake(uart_phys, PAGE_SIZE);
-            let uart_vaddr = VirtualAddress::try_from(0xffffffff1000_0000usize).unwrap();
-            info!("Map UART MMIO from 0x{:x} to 0x{:x}, size: {:x}, perms: {}", uart_phys, uart_vaddr, PAGE_SIZE, MappingPermissions::rw());
-            let uart_mapping = address_space.map(
-                uart_vaddr,
-                Arc::new(uart_alloc),
-                MappingPermissions::rw(),
-                MappingFlags::new(),
-            );
-            registry.push(uart_mapping);
+            for uart in crate::drivers::uart::UARTS {
+                let uart_phys = PhysicalAddress::try_from(uart.paddr).unwrap();
+                let uart_alloc = crate::arch::riscv::alloc::RiscvPhysicalAllocation::new_fake(uart_phys, PAGE_SIZE);
+                let uart_vaddr = VirtualAddress::try_from(uart.vaddr).unwrap();
+
+                info!("Map UART MMIO from 0x{:x} to 0x{:x}, size: {:x}, perms: {}", uart_phys, uart_vaddr, PAGE_SIZE, MappingPermissions::rw());
+                let uart_mapping = address_space.map(
+                    uart_vaddr,
+                    Arc::new(uart_alloc),
+                    MappingPermissions::rw(),
+                    MappingFlags::new(),
+                );
+                registry.push(uart_mapping);
+            }
 
             KERNEL_MAPPINGS.call_once(|| registry);
         }

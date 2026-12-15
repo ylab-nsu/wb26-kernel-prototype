@@ -78,25 +78,30 @@ async fn test() {
 }
 
 async fn uart_poll() {
-    const UART_VADDR: usize = 0xffff_ffff_1000_0000;
     loop {
-        let mut buf = [0u8; 64];
-        let mut len = 0usize;
-        while len < buf.len() {
-            let lsr = crate::drivers::uart::read_reg(UART_VADDR, crate::drivers::uart::REG_Lsr);
-            if (lsr & crate::drivers::uart::LSR_DATA_READY) == 0 {
-                break;
+        for &uart in crate::drivers::uart::UARTS {
+            uart.fill_tx_fifo();
+
+            let mut buf = [0u8; 64];
+            let mut len = 0usize;
+            while len < buf.len() {
+                match uart.try_read() {
+                    Some(b) => {
+                        buf[len] = b;
+                        len += 1;
+                    }
+                    None => break,
+                }
             }
-            let b = crate::drivers::uart::read_reg(UART_VADDR, crate::drivers::uart::REG_RBR);
-            buf[len] = b;
-            len += 1;
+
+            if len > 0 {
+                crate::drivers::put_into_queue(
+                    crate::drivers::TestDriverMessage::UartRx { uart, data: buf, len },
+                    &crate::drivers::TEST_DRIVER_QUEUE,
+                );
+            }
         }
-        if len > 0 {
-            crate::drivers::put_into_queue(
-                crate::drivers::TestDriverMessage::UartRx { data: buf, len },
-                &crate::drivers::TEST_DRIVER_QUEUE,
-            );
-        }
+
         sleep(Duration::from_millis(10)).await;
     }
 }
