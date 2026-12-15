@@ -34,11 +34,17 @@ fn setup_reschedule_timer() {
     TIMER_QUEUE.enqueue_reschedule(Duration::from_secs(1));
 }
 
+const UART_VADDR: usize = 0xffff_ffff_1000_0000;
+
 pub fn kernel_main(ctx: BootContext) -> ! {
     info!("Starting kernel (kernel_main())");
 
     let BootContext { address_space } = ctx;
     let kernel_address_space = Arc::new(address_space);
+
+    // Initialize UART and print a message via UART MMIO.
+    drivers::uart::uart_init(UART_VADDR, 14);
+    drivers::uart::uart_write_str(UART_VADDR, "UART: hello from uart_write_str()\n");
 
     setup_threads(kernel_address_space);
     setup_reschedule_timer();

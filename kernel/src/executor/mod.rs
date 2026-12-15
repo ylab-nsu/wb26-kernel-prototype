@@ -77,8 +77,33 @@ async fn test() {
     debug!("Finish");
 }
 
+async fn uart_poll() {
+    const UART_VADDR: usize = 0xffff_ffff_1000_0000;
+    loop {
+        let mut buf = [0u8; 64];
+        let mut len = 0usize;
+        while len < buf.len() {
+            let lsr = crate::drivers::uart::read_reg(UART_VADDR, crate::drivers::uart::REG_Lsr);
+            if (lsr & crate::drivers::uart::LSR_DATA_READY) == 0 {
+                break;
+            }
+            let b = crate::drivers::uart::read_reg(UART_VADDR, crate::drivers::uart::REG_RBR);
+            buf[len] = b;
+            len += 1;
+        }
+        if len > 0 {
+            crate::drivers::put_into_queue(
+                crate::drivers::TestDriverMessage::UartRx { data: buf, len },
+                &crate::drivers::TEST_DRIVER_QUEUE,
+            );
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
 pub extern "C" fn executor() -> ! {
     Executor::get().spawn(test());
+    Executor::get().spawn(uart_poll());
 
     Executor::get().spawn(async {
         debug!("Start2");

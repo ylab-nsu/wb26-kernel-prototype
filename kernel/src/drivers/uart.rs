@@ -1,5 +1,8 @@
 use core::ptr::{read_volatile, write_volatile};
 
+/// Virtual address of UART0 MMIO on QEMU virt (mapped in kernel address space).
+pub const UART0_VADDR: usize = 0xffff_ffff_1000_0000;
+
 // UART register offsets - all caps after REG_
 pub const REG_RBR: usize = 0;
 pub const REG_THR: usize = 0;
