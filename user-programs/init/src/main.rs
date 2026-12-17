@@ -13,21 +13,11 @@ struct Program<'a> {
 fn main() -> ExitCode {
     let _ = println!("Init: Starting user programs...");
 
-    let mut user_programs: [Program; 3] = [
+    let mut user_programs: [Program; 1] = [
         Program {
-            path: "/usr/bin/user1",
+            path: "/usr/bin/fork-bomb",
             handle: None,
             restart: true,
-        },
-        Program {
-            path: "/usr/bin/user2",
-            handle: None,
-            restart: false,
-        },
-        Program {
-            path: "/usr/bin/user2",
-            handle: None,
-            restart: false,
         },
     ];
 
